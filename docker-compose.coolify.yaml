@@ -34,7 +34,7 @@ services:
             # add its fields here in short-form (e.g. `- SSO_1_KIND`, `- SSO_1_CLIENT_ID`, ...).
             # See DEPLOYMENT.md §2.2 and §2.3.
         healthcheck:
-            test: ["CMD", "curl", "-f", "http://flowy-server:4000/version"]
+            test: ["CMD", "wget", "-q", "--tries=1", "-O", "/dev/null", "http://127.0.0.1:4000/health"]
             interval: 10s
             timeout: 5s
             retries: 5
@@ -49,13 +49,13 @@ services:
             - SERVICE_URL_FLOWY_WEB_3000
             - NUXT_PUBLIC_API_BASE=${SERVICE_URL_FLOWY_SERVER}
         healthcheck:
-            test: ["CMD", "curl", "-f", "http://flowy-web:3000/"]
+            test: ["CMD", "wget", "-q", "--tries=1", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
             interval: 10s
             timeout: 5s
             retries: 5
         depends_on:
             flowy-server:
-                condition: service_started
+                condition: service_healthy
         restart: unless-stopped
 
 volumes:

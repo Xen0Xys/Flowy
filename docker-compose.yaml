@@ -28,7 +28,7 @@ services:
             PREFIX: ${APP_PREFIX:-}
             CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
         healthcheck:
-            test: ["CMD", "curl", "-f", "http://flowy-server:4000/version"]
+            test: ["CMD", "wget", "-q", "--tries=1", "-O", "/dev/null", "http://127.0.0.1:4000/health"]
             interval: 10s
             timeout: 5s
             retries: 5
@@ -44,13 +44,13 @@ services:
         environment:
             NUXT_PUBLIC_API_BASE: ${NUXT_PUBLIC_API_BASE:-http://localhost:4000}
         healthcheck:
-            test: ["CMD", "curl", "-f", "http://flowy-web:3000/"]
+            test: ["CMD", "wget", "-q", "--tries=1", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
             interval: 10s
             timeout: 5s
             retries: 5
         depends_on:
             flowy-server:
-                condition: service_started
+                condition: service_healthy
         ports:
             - "3000:3000"
         restart: unless-stopped
