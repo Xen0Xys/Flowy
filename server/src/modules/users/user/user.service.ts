@@ -13,8 +13,9 @@ import {UserEntity} from "./models/entities/user.entity";
 import {LoginUserEntity} from "./models/entities/login-user.entity";
 import {PrismaService} from "../../helper/prisma.service";
 import {Users} from "../../../../prisma/generated/client";
-import {ConfigKey} from "../../../../prisma/generated/enums";
+import {AuditOperation, ConfigKey} from "../../../../prisma/generated/enums";
 import {AuthService} from "../../auth/auth.service";
+import {AuditService, userSnapshot} from "../../audit/audit.service";
 import argon2 from "argon2";
 import {isProduction} from "../../../common/helper/app-info";
 
@@ -26,6 +27,7 @@ export class UserService {
         private readonly prismaService: PrismaService,
         @Inject(forwardRef(() => AuthService))
         private readonly authService: AuthService,
+        private readonly audit: AuditService,
     ) {}
 
     static toUserEntity(user: Users): UserEntity {
@@ -64,8 +66,17 @@ export class UserService {
     // allow a user to delete their own account by confirming current password
     async deleteOwnAccount(user: UserEntity, currentPassword: string): Promise<void> {
         await this.verifyPassword(user, currentPassword);
+        const snapshot = await this.prismaService.users.findUniqueOrThrow({where: {id: user.id}});
 
         try {
+            await this.audit.record(undefined, {
+                operation: AuditOperation.DELETE,
+                action: "user.delete_self",
+                entityType: "users",
+                entityId: user.id,
+                accountOwnerId: user.id,
+                before: userSnapshot(snapshot),
+            });
             // execute cleanup steps inside a single transaction
             await this.prismaService.$transaction([
                 // explicitly remove user settings (schema already has cascade but be explicit)
@@ -96,6 +107,7 @@ export class UserService {
             where: {id: user.id},
             data: {username: newUsername},
         });
+        await this.auditUserUpdate("user.update_username", user, updated);
         return UserService.toUserEntity(updated);
     }
 
@@ -109,7 +121,20 @@ export class UserService {
             where: {id: user.id},
             data: {email: newEmail},
         });
+        await this.auditUserUpdate("user.update_email", user, updated);
         return UserService.toUserEntity(updated);
+    }
+
+    private async auditUserUpdate(action: string, before: UserEntity, after: Users): Promise<void> {
+        await this.audit.record(undefined, {
+            operation: AuditOperation.UPDATE,
+            action,
+            entityType: "users",
+            entityId: after.id,
+            accountOwnerId: after.id,
+            before: {id: before.id, username: before.username, email: before.email},
+            after: {id: after.id, username: after.username, email: after.email},
+        });
     }
 
     // public API: change password with current password verification.
@@ -122,6 +147,11 @@ export class UserService {
         const refreshed = await this.prismaService.users.findUniqueOrThrow({where: {id: updated.id}});
         const refreshedEntity = UserService.toUserEntity(refreshed);
         const token = await this.authService.generateToken(refreshedEntity);
+        await this.audit.event("user.change_password", {
+            entityType: "users",
+            entityId: user.id,
+            accountOwnerId: user.id,
+        });
         this.logger.log(`Password changed by user ${user.id}`);
         return new LoginUserEntity({user: refreshedEntity, token});
     }
@@ -141,6 +171,7 @@ export class UserService {
         const refreshed = await this.prismaService.users.findUniqueOrThrow({where: {id: updated.id}});
         const refreshedEntity = UserService.toUserEntity(refreshed);
         const token = await this.authService.generateToken(refreshedEntity);
+        await this.audit.event("user.set_password", {entityType: "users", entityId: user.id, accountOwnerId: user.id});
         this.logger.log(`actor=${user.id} action=user.setInitialPassword`);
         return new LoginUserEntity({user: refreshedEntity, token});
     }
@@ -155,6 +186,7 @@ export class UserService {
         if (!user) throw new NotFoundException("User not found");
         const updated = await this.persistPassword(userId, newPassword);
         await this.authService.invalidateTokens(updated);
+        await this.audit.event("user.reset_password", {entityType: "users", entityId: userId, accountOwnerId: userId});
         this.logger.log(`Password reset for user ${userId}`);
         return updated;
     }

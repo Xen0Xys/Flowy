@@ -23,6 +23,8 @@ import {ScheduleModule} from "@nestjs/schedule";
 import {AppController} from "./app.controller";
 import {envSchema} from "./common/config/env.schema";
 import {JwtModule} from "@nestjs/jwt";
+import {AuditModule} from "./modules/audit/audit.module";
+import {RequestContextInterceptor} from "./common/interceptors/request-context.interceptor";
 
 @Module({
     imports: [
@@ -57,6 +59,7 @@ import {JwtModule} from "@nestjs/jwt";
             ],
         }),
         HelperModule,
+        AuditModule,
         UserModule,
         AuthModule,
         MfaModule,
@@ -77,6 +80,10 @@ import {JwtModule} from "@nestjs/jwt";
         {
             provide: APP_GUARD,
             useClass: AppThrottlerGuard,
+        },
+        {
+            provide: APP_INTERCEPTOR,
+            useClass: RequestContextInterceptor,
         },
         {
             provide: APP_INTERCEPTOR,

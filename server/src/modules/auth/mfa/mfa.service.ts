@@ -15,6 +15,7 @@ import type {
     RegistrationResponseJSON,
 } from "@simplewebauthn/server";
 import {MFA_CHALLENGE_AUDIENCE} from "./mfa.constants";
+import {AuditService} from "../../audit/audit.service";
 
 interface MfaChallengePayload {
     sub: string;
@@ -46,7 +47,12 @@ export class MfaService {
         private readonly totpFactor: TotpFactorService,
         private readonly backupCodeFactor: BackupCodeFactorService,
         private readonly passkeyFactor: PasskeyFactorService,
+        private readonly audit: AuditService,
     ) {}
+
+    private async securityEvent(userId: string, action: string, metadata?: Record<string, unknown>): Promise<void> {
+        await this.audit.event(action, {entityType: "users", entityId: userId, accountOwnerId: userId, metadata});
+    }
 
     async setupTotp(user: UserEntity, currentPassword: string): Promise<TotpSetupResult> {
         await this.userService.verifyPassword(user, currentPassword);
@@ -64,11 +70,13 @@ export class MfaService {
             // MFA was already enabled via passkey: adding TOTP as an extra
             // factor should not invalidate existing backup codes or tokens.
             this.logger.log(`TOTP added to existing MFA user=${user.id}`);
+            await this.securityEvent(user.id, "mfa.totp_add");
             return {backupCodes: null, token: null};
         }
 
         const {backupCodes, token} = await this.enableMfaAndIssueToken(user);
         this.logger.log(`MFA enabled user=${user.id} via=totp`);
+        await this.securityEvent(user.id, "mfa.enable", {via: "totp"});
         return {backupCodes: backupCodes ?? [], token};
     }
 
@@ -80,6 +88,7 @@ export class MfaService {
         if (!ok) throw new UnauthorizedException("Invalid verification code");
 
         await this.totpFactor.purge(user.id);
+        await this.securityEvent(user.id, "mfa.totp_remove");
 
         const passkeyCount = await this.passkeyFactor.countForUser(user.id);
         if (passkeyCount === 0) {
@@ -98,6 +107,7 @@ export class MfaService {
 
         await this.purgeMfa(user.id);
         await this.authService.invalidateTokens(user);
+        await this.securityEvent(user.id, "mfa.disable");
 
         this.logger.log(`MFA fully disabled user=${user.id}`);
     }
@@ -111,6 +121,7 @@ export class MfaService {
         await this.verifyAnyFactor(user.id, proof);
 
         const codes = await this.backupCodeFactor.generate(user.id);
+        await this.securityEvent(user.id, "mfa.backup_codes_regenerate");
         this.logger.log(`Backup codes regenerated user=${user.id}`);
         return codes;
     }
@@ -172,6 +183,7 @@ export class MfaService {
     ): Promise<{passkey: PasskeySummary; token: string | null; backupCodes: string[] | null}> {
         const wasEnabled = user.mfaEnabled;
         const passkey = await this.passkeyFactor.verifyRegistration(user.id, response, label);
+        await this.securityEvent(user.id, "mfa.passkey_add", {label});
 
         if (wasEnabled) {
             return {passkey, token: null, backupCodes: null};
@@ -199,6 +211,7 @@ export class MfaService {
         if (!ok) throw new UnauthorizedException("Invalid passkey response");
 
         await this.passkeyFactor.delete(user.id, passkeyId);
+        await this.securityEvent(user.id, "mfa.passkey_remove", {passkeyId});
 
         // If this was the last passkey and no TOTP is enrolled, MFA has no
         // remaining factor: disable it and invalidate tokens.

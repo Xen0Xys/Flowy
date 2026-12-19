@@ -11,6 +11,8 @@ import {UpdateBudgetDto} from "./models/dto/update-budget.dto";
 import {BudgetedCategories, Budgets, UserCategories} from "../../../../prisma/generated/client";
 import {RecurringTransactionService} from "../recurring-transaction/recurring-transaction.service";
 import {AccessLevel, AccountAccessService} from "../account/account-access.service";
+import {AuditEntry, AuditService} from "../../audit/audit.service";
+import {AuditOperation} from "../../../../prisma/generated/enums";
 
 type BudgetedCategoryWithCategory = BudgetedCategories & {
     category: Pick<UserCategories, "name" | "hex_color" | "icon">;
@@ -33,6 +35,7 @@ export class BudgetService {
         private readonly prismaService: PrismaService,
         private readonly recurringTransactionService: RecurringTransactionService,
         private readonly accountAccess: AccountAccessService,
+        private readonly audit: AuditService,
     ) {}
 
     async getBudgetsByPeriod(user: UserEntity, year: number, month: number): Promise<BudgetEntity[]> {
@@ -152,6 +155,10 @@ export class BudgetService {
                     accounts: {select: {account_id: true}},
                 },
             });
+            await this.audit.record(
+                tx,
+                this.budgetAudit(AuditOperation.CREATE, null, await this.budgetSnapshot(tx, created.id)),
+            );
             return created;
         });
 
@@ -201,6 +208,7 @@ export class BudgetService {
 
         const updated = await this.prismaService.$transaction(async (tx) => {
             const prisma = this.prismaService.withTx(tx);
+            const before = await this.budgetSnapshot(tx, budgetId);
 
             const data: Parameters<typeof prisma.budgets.update>[0]["data"] = {};
             if (dto.name !== undefined) data.name = dto.name;
@@ -230,6 +238,11 @@ export class BudgetService {
                 });
             }
 
+            await this.audit.record(
+                tx,
+                this.budgetAudit(AuditOperation.UPDATE, before, await this.budgetSnapshot(tx, budgetId)),
+            );
+
             return prisma.budgets.findUniqueOrThrow({
                 where: {id: budgetId},
                 include: {
@@ -245,8 +258,36 @@ export class BudgetService {
 
     async deleteBudget(user: UserEntity, budgetId: string): Promise<void> {
         await this.getBudgetAndPermissionOrThrow(user, budgetId, "write");
-        await this.prismaService.budgets.delete({where: {id: budgetId}});
+        await this.prismaService.$transaction(async (tx) => {
+            const before = await this.budgetSnapshot(tx, budgetId);
+            await tx.budgets.delete({where: {id: budgetId}});
+            await this.audit.record(tx, this.budgetAudit(AuditOperation.DELETE, before, null));
+        });
         this.logger.log(`actor=${user.id} action=budget.delete budget=${budgetId}`);
+    }
+
+    private budgetSnapshot(tx: TxClient, budgetId: string) {
+        return tx.budgets.findUniqueOrThrow({
+            where: {id: budgetId},
+            include: {budgeted_categories: true, accounts: true},
+        });
+    }
+
+    private budgetAudit(
+        operation: AuditOperation,
+        before: {id: string; user_id: string} | null,
+        after: {id: string; user_id: string} | null,
+    ): AuditEntry {
+        const row = (after ?? before)!;
+        return {
+            operation,
+            action: `budget.${operation.toLowerCase()}`,
+            entityType: "budgets",
+            entityId: row.id,
+            accountOwnerId: row.user_id,
+            before: before ?? undefined,
+            after: after ?? undefined,
+        };
     }
 
     async getSpending(user: UserEntity, budgetId: string): Promise<BudgetSpendingEntity> {

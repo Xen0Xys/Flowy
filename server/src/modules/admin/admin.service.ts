@@ -1,7 +1,8 @@
 import {Injectable, Logger, NotFoundException, UnauthorizedException} from "@nestjs/common";
 import {InstanceSettingsEntity} from "./models/entities/instance-settings.entity";
-import {ConfigKey, UserRoles} from "../../../prisma/generated/enums";
+import {AuditOperation, ConfigKey, UserRoles} from "../../../prisma/generated/enums";
 import {PrismaService} from "../helper/prisma.service";
+import {AuditService, userSnapshot} from "../audit/audit.service";
 import {UserService} from "../users/user/user.service";
 import {UserEntity} from "../users/user/models/entities/user.entity";
 import {MfaService, SensitiveActionProof} from "../auth/mfa/mfa.service";
@@ -14,6 +15,7 @@ export class AdminService {
         private readonly prisma: PrismaService,
         private readonly userService: UserService,
         private readonly mfaService: MfaService,
+        private readonly audit: AuditService,
     ) {}
 
     async getInstanceSettings(): Promise<InstanceSettingsEntity> {
@@ -27,11 +29,24 @@ export class AdminService {
     }
 
     async updateRegistrationEnabled(value: boolean): Promise<void> {
+        await this.setConfigFlag(ConfigKey.REGISTRATION_ENABLED, value, "admin.registration_enabled");
+    }
+
+    private async setConfigFlag(key: ConfigKey, value: boolean, action: string): Promise<void> {
         const val = value ? "true" : "false";
-        await this.prisma.config.upsert({
-            where: {key: ConfigKey.REGISTRATION_ENABLED},
-            create: {key: ConfigKey.REGISTRATION_ENABLED, value: val},
+        const before = await this.prisma.config.findUnique({where: {key}});
+        const after = await this.prisma.config.upsert({
+            where: {key},
+            create: {key, value: val},
             update: {value: val},
+        });
+        await this.audit.record(undefined, {
+            operation: AuditOperation.UPDATE,
+            action,
+            entityType: "config",
+            entityId: key,
+            before: before ?? undefined,
+            after,
         });
     }
 
@@ -72,6 +87,13 @@ export class AdminService {
             }
 
             await tx.users.delete({where: {id: user.id}});
+            await this.audit.record(tx, {
+                operation: AuditOperation.DELETE,
+                action: "admin.delete_user",
+                entityType: "users",
+                entityId: user.id,
+                before: userSnapshot(user),
+            });
         });
         this.logger.log(`actor=${currentUser.id} action=admin.deleteUser target=${id}`);
     }
@@ -83,10 +105,19 @@ export class AdminService {
             where: {id: newOwnerId},
         });
         if (!user) throw new NotFoundException("User not found");
-        await this.prisma.config.upsert({
+        const before = await this.prisma.config.findUnique({where: {key: ConfigKey.INSTANCE_OWNER}});
+        const after = await this.prisma.config.upsert({
             where: {key: ConfigKey.INSTANCE_OWNER},
             create: {key: ConfigKey.INSTANCE_OWNER, value: newOwnerId},
             update: {value: newOwnerId},
+        });
+        await this.audit.record(undefined, {
+            operation: AuditOperation.UPDATE,
+            action: "admin.instance_owner",
+            entityType: "config",
+            entityId: ConfigKey.INSTANCE_OWNER,
+            before: before ?? undefined,
+            after,
         });
         this.logger.log(`actor=${currentUser.id} action=admin.updateInstanceOwner target=${newOwnerId}`);
     }
@@ -99,6 +130,7 @@ export class AdminService {
     ): Promise<void> {
         await this.userService.verifyPassword(currentUser, currentPassword);
         await this.userService.updatePassword(targetUserId, newPassword);
+        await this.audit.event("admin.set_password", {entityType: "users", entityId: targetUserId});
         this.logger.log(`actor=${currentUser.id} action=admin.setUserPassword target=${targetUserId}`);
     }
 
@@ -126,6 +158,7 @@ export class AdminService {
         const target = await this.prisma.users.findUnique({where: {id: targetUserId}});
         if (!target) throw new NotFoundException("User not found");
         await this.mfaService.resetForUser(targetUserId);
+        await this.audit.event("admin.reset_mfa", {entityType: "users", entityId: targetUserId});
         this.logger.log(`actor=${currentUser.id} action=admin.resetUserMfa target=${targetUserId}`);
     }
 }

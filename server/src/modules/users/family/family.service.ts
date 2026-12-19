@@ -3,7 +3,8 @@ import {PrismaService} from "../../helper/prisma.service";
 import {ConflictException, Injectable, Logger, NotFoundException, UnauthorizedException} from "@nestjs/common";
 import {UserService} from "../user/user.service";
 import {UserEntity} from "../user/models/entities/user.entity";
-import {UserRoles} from "../../../../prisma/generated/enums";
+import {AuditOperation, UserRoles} from "../../../../prisma/generated/enums";
+import {AuditService, userSnapshot} from "../../audit/audit.service";
 import {FamilyEntity} from "./models/entities/family.entity";
 import {FamilyInviteCodeEntity} from "./models/entities/family-invite-code.entity";
 import {FamilyInviteEntity} from "./models/entities/family-invite.entity";
@@ -17,6 +18,7 @@ export class FamilyService {
         private readonly prismaService: PrismaService,
         private readonly userService: UserService,
         private readonly accountShareService: AccountShareService,
+        private readonly audit: AuditService,
     ) {}
 
     async createFamily(name: string, currency: string, owner: UserEntity) {
@@ -38,6 +40,14 @@ export class FamilyService {
                 family_id: family.id,
                 family_role: UserRoles.ADMIN,
             },
+        });
+        await this.audit.record(undefined, {
+            operation: AuditOperation.CREATE,
+            action: "family.create",
+            entityType: "families",
+            entityId: family.id,
+            accountOwnerId: owner.id,
+            after: family,
         });
         owner.familyId = family.id;
         owner.familyRole = UserRoles.ADMIN;
@@ -70,6 +80,12 @@ export class FamilyService {
                 email,
                 expires_at: new Date(new Date().setDate(new Date().getDate() + 7)), // Expires in 7 days
             },
+        });
+        await this.audit.event("family.invite", {
+            entityType: "families",
+            entityId: user.familyId,
+            accountOwnerId: user.id,
+            metadata: {email},
         });
         return new FamilyInviteCodeEntity({
             code: inviteCode,
@@ -112,6 +128,12 @@ export class FamilyService {
         await this.prismaService.familyInvites.delete({
             where: {code: invite_id},
         });
+        await this.audit.event("family.invite_delete", {
+            entityType: "families",
+            entityId: invite.family_id,
+            accountOwnerId: user.id,
+            metadata: {email: invite.email},
+        });
     }
 
     async joinFamily(user: UserEntity, code: string) {
@@ -139,6 +161,11 @@ export class FamilyService {
         // Delete invite
         await this.prismaService.familyInvites.delete({
             where: {code},
+        });
+        await this.audit.event("family.join", {
+            entityType: "families",
+            entityId: invite.family_id,
+            accountOwnerId: user.id,
         });
     }
 
@@ -168,6 +195,11 @@ export class FamilyService {
                 where: {id: user.id},
                 data: {family_id: null, family_role: null},
             });
+            await this.audit.event(
+                "family.quit",
+                {entityType: "families", entityId: familyId, accountOwnerId: user.id},
+                tx,
+            );
         });
         this.logger.log(`User ${user.id} quit family ${familyId}`);
     }
@@ -193,12 +225,23 @@ export class FamilyService {
                 tx,
             );
 
+            const family = await tx.family.findUniqueOrThrow({where: {id: familyId}});
+            const membersBefore = await tx.users.findMany({where: {family_id: familyId}});
             await tx.familyInvites.deleteMany({where: {family_id: familyId}});
             await tx.users.updateMany({
                 where: {family_id: familyId},
                 data: {family_id: null, family_role: null},
             });
             await tx.family.delete({where: {id: familyId}});
+            await this.audit.record(tx, {
+                operation: AuditOperation.DELETE,
+                action: "family.delete",
+                entityType: "families",
+                entityId: familyId,
+                accountOwnerId: user.id,
+                before: family,
+                metadata: {members: membersBefore.map(userSnapshot)},
+            });
         });
 
         this.logger.log(`Family ${familyId} deleted by user ${user.id}`);
@@ -240,6 +283,11 @@ export class FamilyService {
                 where: {id: memberId},
                 data: {family_id: null, family_role: null},
             });
+            await this.audit.event(
+                "family.remove_member",
+                {entityType: "families", entityId: familyId, accountOwnerId: user.id, metadata: {memberId}},
+                tx,
+            );
         });
         this.logger.log(`Member ${memberId} removed from family ${familyId} by user ${user.id}`);
     }
@@ -261,6 +309,15 @@ export class FamilyService {
         const updated = await this.prismaService.family.update({
             where: {id: user.familyId},
             data,
+        });
+        await this.audit.record(undefined, {
+            operation: AuditOperation.UPDATE,
+            action: "family.update",
+            entityType: "families",
+            entityId: family.id,
+            accountOwnerId: user.id,
+            before: family,
+            after: updated,
         });
 
         return new FamilyEntity({

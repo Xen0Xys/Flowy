@@ -1,7 +1,9 @@
 import {BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException} from "@nestjs/common";
-import {PrismaService} from "../../helper/prisma.service";
+import {PrismaService, TxClient} from "../../helper/prisma.service";
 import {UserEntity} from "../../users/user/models/entities/user.entity";
 import {UserCategories, UserMerchants} from "../../../../prisma/generated/client";
+import {AuditOperation} from "../../../../prisma/generated/enums";
+import {AuditEntry, AuditService} from "../../audit/audit.service";
 import {CategoryEntity} from "./models/entities/category.entity";
 import {MerchantEntity} from "./models/entities/merchant.entity";
 import {CreateCategoryDto} from "./models/dto/create-category.dto";
@@ -10,11 +12,30 @@ import {CreateMerchantDto} from "./models/dto/create-merchant.dto";
 import {UpdateMerchantDto} from "./models/dto/update-merchant.dto";
 import {AccountAccessService} from "../account/account-access.service";
 
+function referenceAudit(
+    operation: AuditOperation,
+    kind: "category" | "merchant",
+    before: UserCategories | UserMerchants | null,
+    after: UserCategories | UserMerchants | null,
+): AuditEntry {
+    const row = (after ?? before)!;
+    return {
+        operation,
+        action: `${kind}.${operation.toLowerCase()}`,
+        entityType: kind === "category" ? "user_categories" : "user_merchants",
+        entityId: row.id,
+        accountOwnerId: row.user_id,
+        before: before ?? undefined,
+        after: after ?? undefined,
+    };
+}
+
 @Injectable()
 export class ReferenceService {
     constructor(
         private readonly prismaService: PrismaService,
         private readonly accountAccess: AccountAccessService,
+        private readonly audit: AuditService,
     ) {}
 
     private async getCategoryOrThrow(user: UserEntity, categoryId: string): Promise<UserCategories> {
@@ -133,16 +154,20 @@ export class ReferenceService {
         const keywords = this.normalizeKeywords(body.keywords);
         this.validatePrimaryKeyword(body.name, keywords, body.primaryKeyword);
 
-        const category = await this.prismaService.userCategories.create({
-            data: {
-                user_id: user.id,
-                name: body.name,
-                hex_color: body.hexColor,
-                icon: body.icon,
-                keywords,
-                primary_keyword: body.primaryKeyword ?? null,
-                auto_complete_enabled: body.autoCompleteEnabled ?? true,
-            },
+        const category = await this.prismaService.$transaction(async (tx) => {
+            const created = await tx.userCategories.create({
+                data: {
+                    user_id: user.id,
+                    name: body.name,
+                    hex_color: body.hexColor,
+                    icon: body.icon,
+                    keywords,
+                    primary_keyword: body.primaryKeyword ?? null,
+                    auto_complete_enabled: body.autoCompleteEnabled ?? true,
+                },
+            });
+            await this.audit.record(tx, referenceAudit(AuditOperation.CREATE, "category", null, created));
+            return created;
         });
 
         return this.toCategoryEntity(category);
@@ -169,30 +194,41 @@ export class ReferenceService {
         const nextPrimaryKeyword = body.primaryKeyword !== undefined ? body.primaryKeyword : category.primary_keyword;
         this.validatePrimaryKeyword(nextName, nextKeywords, nextPrimaryKeyword);
 
-        const updatedCategory = await this.prismaService.userCategories.update({
-            where: {
-                id: categoryId,
-            },
-            data: {
-                ...(body.name !== undefined ? {name: body.name} : {}),
-                ...(body.hexColor !== undefined ? {hex_color: body.hexColor} : {}),
-                ...(body.icon !== undefined ? {icon: body.icon} : {}),
-                ...(body.keywords !== undefined ? {keywords: nextKeywords} : {}),
-                ...(body.primaryKeyword !== undefined ? {primary_keyword: body.primaryKeyword} : {}),
-                ...(body.autoCompleteEnabled !== undefined ? {auto_complete_enabled: body.autoCompleteEnabled} : {}),
-            },
+        const updatedCategory = await this.prismaService.$transaction(async (tx) => {
+            const updated = await tx.userCategories.update({
+                where: {
+                    id: categoryId,
+                },
+                data: {
+                    ...(body.name !== undefined ? {name: body.name} : {}),
+                    ...(body.hexColor !== undefined ? {hex_color: body.hexColor} : {}),
+                    ...(body.icon !== undefined ? {icon: body.icon} : {}),
+                    ...(body.keywords !== undefined ? {keywords: nextKeywords} : {}),
+                    ...(body.primaryKeyword !== undefined ? {primary_keyword: body.primaryKeyword} : {}),
+                    ...(body.autoCompleteEnabled !== undefined ? {auto_complete_enabled: body.autoCompleteEnabled} : {}),
+                },
+            });
+            await this.audit.record(tx, referenceAudit(AuditOperation.UPDATE, "category", category, updated));
+            return updated;
         });
 
         return this.toCategoryEntity(updatedCategory);
     }
 
     async deleteCategory(user: UserEntity, categoryId: string): Promise<void> {
-        await this.getCategoryOrThrow(user, categoryId);
+        const category = await this.getCategoryOrThrow(user, categoryId);
 
-        await this.prismaService.userCategories.delete({
-            where: {
-                id: categoryId,
-            },
+        await this.prismaService.$transaction(async (tx) => {
+            const impact = await this.deletionImpact(tx, "category", [categoryId]);
+            await tx.userCategories.delete({
+                where: {
+                    id: categoryId,
+                },
+            });
+            await this.audit.record(tx, {
+                ...referenceAudit(AuditOperation.DELETE, "category", category, null),
+                metadata: impact,
+            });
         });
     }
 
@@ -202,7 +238,6 @@ export class ReferenceService {
         return this.prismaService.$transaction(async (tx) => {
             const categories = await tx.userCategories.findMany({
                 where: {id: {in: uniqueIds}},
-                select: {id: true, user_id: true},
             });
 
             const found = new Set(categories.map((category) => category.id));
@@ -230,9 +265,17 @@ export class ReferenceService {
                 });
             }
 
+            const impact = await this.deletionImpact(tx, "category", uniqueIds);
             const result = await tx.userCategories.deleteMany({
                 where: {id: {in: uniqueIds}, user_id: user.id},
             });
+            await this.audit.record(
+                tx,
+                categories.map((category) => ({
+                    ...referenceAudit(AuditOperation.DELETE, "category", category, null),
+                    metadata: impact,
+                })),
+            );
 
             return {deletedCount: result.count};
         });
@@ -273,14 +316,18 @@ export class ReferenceService {
         const keywords = this.normalizeKeywords(body.keywords);
         this.validatePrimaryKeyword(body.name, keywords, body.primaryKeyword);
 
-        const merchant = await this.prismaService.userMerchants.create({
-            data: {
-                user_id: user.id,
-                name: body.name,
-                keywords,
-                primary_keyword: body.primaryKeyword ?? null,
-                auto_complete_enabled: body.autoCompleteEnabled ?? true,
-            },
+        const merchant = await this.prismaService.$transaction(async (tx) => {
+            const created = await tx.userMerchants.create({
+                data: {
+                    user_id: user.id,
+                    name: body.name,
+                    keywords,
+                    primary_keyword: body.primaryKeyword ?? null,
+                    auto_complete_enabled: body.autoCompleteEnabled ?? true,
+                },
+            });
+            await this.audit.record(tx, referenceAudit(AuditOperation.CREATE, "merchant", null, created));
+            return created;
         });
 
         return this.toMerchantEntity(merchant);
@@ -307,28 +354,39 @@ export class ReferenceService {
         const nextPrimaryKeyword = body.primaryKeyword !== undefined ? body.primaryKeyword : merchant.primary_keyword;
         this.validatePrimaryKeyword(nextName, nextKeywords, nextPrimaryKeyword);
 
-        const updatedMerchant = await this.prismaService.userMerchants.update({
-            where: {
-                id: merchantId,
-            },
-            data: {
-                ...(body.name !== undefined ? {name: body.name} : {}),
-                ...(body.keywords !== undefined ? {keywords: nextKeywords} : {}),
-                ...(body.primaryKeyword !== undefined ? {primary_keyword: body.primaryKeyword} : {}),
-                ...(body.autoCompleteEnabled !== undefined ? {auto_complete_enabled: body.autoCompleteEnabled} : {}),
-            },
+        const updatedMerchant = await this.prismaService.$transaction(async (tx) => {
+            const updated = await tx.userMerchants.update({
+                where: {
+                    id: merchantId,
+                },
+                data: {
+                    ...(body.name !== undefined ? {name: body.name} : {}),
+                    ...(body.keywords !== undefined ? {keywords: nextKeywords} : {}),
+                    ...(body.primaryKeyword !== undefined ? {primary_keyword: body.primaryKeyword} : {}),
+                    ...(body.autoCompleteEnabled !== undefined ? {auto_complete_enabled: body.autoCompleteEnabled} : {}),
+                },
+            });
+            await this.audit.record(tx, referenceAudit(AuditOperation.UPDATE, "merchant", merchant, updated));
+            return updated;
         });
 
         return this.toMerchantEntity(updatedMerchant);
     }
 
     async deleteMerchant(user: UserEntity, merchantId: string): Promise<void> {
-        await this.getMerchantOrThrow(user, merchantId);
+        const merchant = await this.getMerchantOrThrow(user, merchantId);
 
-        await this.prismaService.userMerchants.delete({
-            where: {
-                id: merchantId,
-            },
+        await this.prismaService.$transaction(async (tx) => {
+            const impact = await this.deletionImpact(tx, "merchant", [merchantId]);
+            await tx.userMerchants.delete({
+                where: {
+                    id: merchantId,
+                },
+            });
+            await this.audit.record(tx, {
+                ...referenceAudit(AuditOperation.DELETE, "merchant", merchant, null),
+                metadata: impact,
+            });
         });
     }
 
@@ -338,7 +396,6 @@ export class ReferenceService {
         return this.prismaService.$transaction(async (tx) => {
             const merchants = await tx.userMerchants.findMany({
                 where: {id: {in: uniqueIds}},
-                select: {id: true, user_id: true},
             });
 
             const found = new Set(merchants.map((merchant) => merchant.id));
@@ -351,11 +408,39 @@ export class ReferenceService {
                 throw new ForbiddenException("You do not have permission to access this merchant");
             }
 
+            const impact = await this.deletionImpact(tx, "merchant", uniqueIds);
             const result = await tx.userMerchants.deleteMany({
                 where: {id: {in: uniqueIds}, user_id: user.id},
             });
+            await this.audit.record(
+                tx,
+                merchants.map((merchant) => ({
+                    ...referenceAudit(AuditOperation.DELETE, "merchant", merchant, null),
+                    metadata: impact,
+                })),
+            );
 
             return {deletedCount: result.count};
         });
+    }
+
+    /** Rows the delete detaches (`SetNull`) or removes (cascade), kept for a manual rollback. */
+    private async deletionImpact(
+        tx: TxClient,
+        kind: "category" | "merchant",
+        ids: string[],
+    ): Promise<Record<string, unknown>> {
+        const column = kind === "category" ? "category_id" : "merchant_id";
+        const transactions = await tx.transactions.findMany({
+            where: {[column]: {in: ids}},
+            select: {id: true, [column]: true},
+        });
+        const recurring = await tx.recurringTransactions.findMany({
+            where: {[column]: {in: ids}},
+            select: {id: true, [column]: true},
+        });
+        const budgetedCategories =
+            kind === "category" ? await tx.budgetedCategories.findMany({where: {category_id: {in: ids}}}) : [];
+        return {transactions, recurring, budgetedCategories};
     }
 }

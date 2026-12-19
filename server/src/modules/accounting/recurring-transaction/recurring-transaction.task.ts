@@ -3,6 +3,9 @@ import {Cron} from "@nestjs/schedule";
 import {PrismaService} from "../../helper/prisma.service";
 import {computeNextRunAt} from "./recurring-transaction.utils";
 import {RecurringTransactions} from "../../../../prisma/generated/client";
+import {AuditOperation, AuditSource} from "../../../../prisma/generated/enums";
+import {RequestContext} from "../../../common/context/request-context";
+import {AuditService, balanceAudit} from "../../audit/audit.service";
 
 const FAILURE_DEDUP_WINDOW_MS = 6 * 60 * 60 * 1000;
 const STARTUP_CATCHUP_MAX_ITERATIONS = 100;
@@ -12,7 +15,10 @@ export class RecurringTransactionTask implements OnModuleInit {
     private readonly logger = new Logger(RecurringTransactionTask.name);
     private isProcessing = false;
 
-    constructor(private readonly prismaService: PrismaService) {}
+    constructor(
+        private readonly prismaService: PrismaService,
+        private readonly audit: AuditService,
+    ) {}
 
     async onModuleInit(): Promise<void> {
         this.logger.log("Startup catch-up: processing due recurring transactions");
@@ -87,6 +93,12 @@ export class RecurringTransactionTask implements OnModuleInit {
     private async processOne(rt: RecurringTransactions): Promise<void> {
         const scheduled = rt.next_run_at;
 
+        await RequestContext.run({source: AuditSource.SYSTEM, actorLabel: "recurring-scheduler"}, () =>
+            this.executeOne(rt, scheduled),
+        );
+    }
+
+    private async executeOne(rt: RecurringTransactions, scheduled: Date): Promise<void> {
         await this.prismaService.$transaction(async (tx) => {
             if (rt.is_enabled) {
                 const account = await tx.accounts.findUnique({where: {id: rt.account_id}});
@@ -107,10 +119,23 @@ export class RecurringTransactionTask implements OnModuleInit {
                     },
                 });
 
-                await tx.accounts.update({
+                const updatedAccount = await tx.accounts.update({
                     where: {id: rt.account_id},
                     data: {balance: {increment: rt.amount}},
                 });
+                await this.audit.record(tx, [
+                    {
+                        operation: AuditOperation.CREATE,
+                        action: "transaction.recurring",
+                        entityType: "transactions",
+                        entityId: created.id,
+                        accountId: rt.account_id,
+                        accountOwnerId: rt.user_id,
+                        after: created,
+                        metadata: {recurringTransactionId: rt.id},
+                    },
+                    balanceAudit(updatedAccount, rt.amount),
+                ]);
 
                 await tx.recurringTransactionExecutions.create({
                     data: {

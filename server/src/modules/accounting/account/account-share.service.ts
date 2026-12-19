@@ -9,13 +9,37 @@ import {
 import {PrismaService, TxClient} from "../../helper/prisma.service";
 import {UserEntity} from "../../users/user/models/entities/user.entity";
 import {AccountShareEntity} from "./models/entities/account-share.entity";
-import {AccountSharePermission} from "../../../../prisma/generated/enums";
+import {AccountSharePermission, AuditOperation} from "../../../../prisma/generated/enums";
+import {AuditEntry, AuditService, withoutRelations} from "../../audit/audit.service";
+
+function shareAudit(
+    operation: AuditOperation,
+    action: string,
+    accountOwnerId: string,
+    before: {id: string; account_id: string} | null,
+    after: {id: string; account_id: string} | null,
+): AuditEntry {
+    const row = (after ?? before)!;
+    return {
+        operation,
+        action,
+        entityType: "account_shares",
+        entityId: row.id,
+        accountId: row.account_id,
+        accountOwnerId,
+        before: before ? withoutRelations(before, "shared_with") : undefined,
+        after: after ? withoutRelations(after, "shared_with") : undefined,
+    };
+}
 
 @Injectable()
 export class AccountShareService {
     private readonly logger = new Logger(AccountShareService.name);
 
-    constructor(private readonly prismaService: PrismaService) {}
+    constructor(
+        private readonly prismaService: PrismaService,
+        private readonly audit: AuditService,
+    ) {}
 
     async listShares(user: UserEntity, accountId: string): Promise<AccountShareEntity[]> {
         await this.assertOwner(user, accountId);
@@ -42,13 +66,20 @@ export class AccountShareService {
         await this.assertSameFamily(user, memberId);
 
         try {
-            const share = await this.prismaService.accountShares.create({
-                data: {
-                    account_id: account.id,
-                    shared_with_id: memberId,
-                    permission,
-                },
-                include: {shared_with: {select: {username: true, email: true}}},
+            const share = await this.prismaService.$transaction(async (tx) => {
+                const created = await tx.accountShares.create({
+                    data: {
+                        account_id: account.id,
+                        shared_with_id: memberId,
+                        permission,
+                    },
+                    include: {shared_with: {select: {username: true, email: true}}},
+                });
+                await this.audit.record(
+                    tx,
+                    shareAudit(AuditOperation.CREATE, "share.create", account.user_id, null, created),
+                );
+                return created;
             });
             this.logger.log(`Account ${accountId} shared with user ${memberId} (${permission})`);
             return this.toEntity(share);
@@ -66,7 +97,7 @@ export class AccountShareService {
         memberId: string,
         permission: AccountSharePermission,
     ): Promise<AccountShareEntity> {
-        await this.assertOwner(user, accountId);
+        const account = await this.assertOwner(user, accountId);
         // Family membership can drift after the initial share (member quits or
         // is removed). Re-validate here so upgrades never grant WRITE to an
         // ex-family-member.
@@ -92,6 +123,10 @@ export class AccountShareService {
                 data: {permission},
                 include: {shared_with: {select: {username: true, email: true}}},
             });
+            await this.audit.record(
+                tx,
+                shareAudit(AuditOperation.UPDATE, "share.update", account.user_id, existing, share),
+            );
 
             // Downgrading from WRITE to READ can strand cross-owner transfers
             // that rely on both sides being writable. Detach them proactively.
@@ -105,7 +140,7 @@ export class AccountShareService {
     }
 
     async revokeShare(user: UserEntity, accountId: string, memberId: string): Promise<void> {
-        await this.assertOwner(user, accountId);
+        const account = await this.assertOwner(user, accountId);
 
         const existing = await this.prismaService.accountShares.findUnique({
             where: {
@@ -120,6 +155,10 @@ export class AccountShareService {
             // neither side can silently mirror mutations anymore.
             await this.detachCrossOwnerTransfersFor(memberId, accountId, tx);
             await tx.accountShares.delete({where: {id: existing.id}});
+            await this.audit.record(
+                tx,
+                shareAudit(AuditOperation.DELETE, "share.revoke", account.user_id, existing, null),
+            );
         });
         this.logger.log(`Share revoked on account ${accountId} for user ${memberId}`);
     }
@@ -162,7 +201,7 @@ export class AccountShareService {
                     {shared_with_id: {in: familyMemberIds}, account: {user_id: memberId}},
                 ],
             },
-            select: {id: true, account_id: true, shared_with_id: true},
+            include: {account: {select: {user_id: true}}},
         });
         if (shares.length === 0) return;
 
@@ -171,6 +210,12 @@ export class AccountShareService {
             await this.detachCrossOwnerTransfersFor(share.shared_with_id, share.account_id, tx);
         }
         await tx.accountShares.deleteMany({where: {id: {in: shares.map((s) => s.id)}}});
+        await this.audit.record(
+            tx,
+            shares.map(({account, ...share}) =>
+                shareAudit(AuditOperation.DELETE, "share.revoke_family_exit", account.user_id, share, null),
+            ),
+        );
         this.logger.log(`Revoked ${shares.length} share(s) tied to family exit of user ${memberId}`);
     }
 
@@ -183,7 +228,7 @@ export class AccountShareService {
                 shared_with_id: {in: familyMemberIds},
                 account: {user_id: {in: familyMemberIds}},
             },
-            select: {id: true, account_id: true, shared_with_id: true},
+            include: {account: {select: {user_id: true}}},
         });
         if (shares.length === 0) return;
 
@@ -192,6 +237,12 @@ export class AccountShareService {
             await this.detachCrossOwnerTransfersFor(share.shared_with_id, share.account_id, tx);
         }
         await tx.accountShares.deleteMany({where: {id: {in: shares.map((s) => s.id)}}});
+        await this.audit.record(
+            tx,
+            shares.map(({account, ...share}) =>
+                shareAudit(AuditOperation.DELETE, "share.revoke_family_deleted", account.user_id, share, null),
+            ),
+        );
         this.logger.log(`Revoked ${shares.length} share(s) tied to family deletion`);
     }
 
@@ -212,12 +263,24 @@ export class AccountShareService {
                     },
                 ],
             },
-            select: {id: true},
+            include: {debit_transaction: {select: {account: {select: {id: true, user_id: true}}}}},
         });
 
         if (transfers.length === 0) return;
 
         await tx.transfers.deleteMany({where: {id: {in: transfers.map((t) => t.id)}}});
+        await this.audit.record(
+            tx,
+            transfers.map(({debit_transaction, ...transfer}) => ({
+                operation: AuditOperation.DELETE,
+                action: "transfer.unlink",
+                entityType: "transfers",
+                entityId: transfer.id,
+                accountId: debit_transaction.account.id,
+                accountOwnerId: debit_transaction.account.user_id,
+                before: transfer,
+            })),
+        );
         this.logger.log(
             `Detached ${transfers.length} cross-owner transfer(s) between account ${accountId} and user ${exSharedWithId}`,
         );

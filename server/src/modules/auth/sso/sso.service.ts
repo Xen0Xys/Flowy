@@ -17,6 +17,7 @@ import {SsoConfigService, SsoProviderConfig} from "./sso-config.service";
 import {OidcProviderService, SsoNormalizedProfile} from "./providers/oidc-provider.service";
 import {OAuth2ProviderService} from "./providers/oauth2-provider.service";
 import {SsoIdentityEntity} from "./models/entities/sso-identity.entity";
+import {AuditService} from "../../audit/audit.service";
 import {
     SSO_MAX_USERNAME_ATTEMPTS,
     SSO_STATE_PURPOSE_LINK,
@@ -55,6 +56,7 @@ export class SsoService {
         private readonly oidcProvider: OidcProviderService,
         private readonly oauth2Provider: OAuth2ProviderService,
         private readonly authService: AuthService,
+        private readonly audit: AuditService,
     ) {}
 
     async startLogin(slug: string, clientChallenge: string): Promise<string> {
@@ -147,6 +149,12 @@ export class SsoService {
             );
         }
         await this.prisma.userSsoIdentities.delete({where: {id: identityId}});
+        await this.audit.event("sso.unlink", {
+            entityType: "users",
+            entityId: user.id,
+            accountOwnerId: user.id,
+            metadata: {provider: identity.provider_slug},
+        });
         this.logger.log(`actor=${user.id} action=sso.unlink provider=${identity.provider_slug}`);
     }
 
@@ -378,6 +386,13 @@ export class SsoService {
                     email_at_link: profile.email,
                     last_login_at: new Date(),
                 },
+            });
+            await this.audit.event("sso.link", {
+                entityType: "users",
+                entityId: userId,
+                accountOwnerId: userId,
+                actorUserId: userId,
+                metadata: {provider: provider.slug},
             });
             this.logger.log(`actor=${userId} action=sso.link provider=${provider.slug}`);
             return this.toIdentityEntity(row);

@@ -1,0 +1,157 @@
+// oxlint-disable-next-line import/no-unassigned-import
+import "reflect-metadata";
+// @ts-ignore
+import {afterAll, beforeAll, beforeEach, describe, expect, test} from "bun:test";
+import type {NestFastifyApplication} from "@nestjs/platform-fastify";
+import {ConfigKey, PrismaClient} from "../prisma/generated/client";
+import {PrismaPg} from "@prisma/adapter-pg";
+import {Server} from "node:http";
+import crypto from "node:crypto";
+import request from "supertest";
+import {createTestApp, ensureInstanceConfig, registerUser} from "./test-utils";
+import {AuditService} from "../src/modules/audit/audit.service";
+
+let app: NestFastifyApplication;
+let server: Server;
+let prisma: PrismaClient;
+
+const DAY = 24 * 60 * 60 * 1000;
+
+describe("Audit trail (e2e)", () => {
+    beforeAll(async () => {
+        prisma = new PrismaClient({adapter: new PrismaPg({connectionString: process.env.DATABASE_URL})});
+        await prisma.$connect();
+        await ensureInstanceConfig(prisma);
+        ({app, server} = await createTestApp());
+    });
+
+    beforeEach(async () => {
+        await prisma.auditLogs.deleteMany();
+        await prisma.transactions.deleteMany();
+        await prisma.accountShares.deleteMany();
+        await prisma.accounts.deleteMany();
+        await prisma.userSettings.deleteMany();
+        await prisma.users.deleteMany();
+    });
+
+    afterAll(async () => {
+        if (app) await app.close();
+        await prisma?.$disconnect();
+    });
+
+    async function sharedAccountScenario() {
+        const owner = await registerUser(server);
+        const member = await registerUser(server);
+        const stranger = await registerUser(server);
+        const account = (
+            await request(server)
+                .post("/account")
+                .set("Authorization", `Bearer ${owner.token}`)
+                .send({name: "Joint", type: "CHECKING", balance: 0})
+        ).body;
+        await prisma.accountShares.create({
+            data: {account_id: account.id, shared_with_id: member.user.id, permission: "WRITE"},
+        });
+        const created = await request(server)
+            .post(`/transaction/account/${account.id}`)
+            .set("Authorization", `Bearer ${member.token}`)
+            .send({amount: -42, description: "Groceries", date: "2026-12-10", inBudget: true});
+        expect(created.status).toBe(201);
+        return {owner, member, stranger, account, transactionId: created.body.id as string};
+    }
+
+    test("records a web change with the rows needed to revert it", async () => {
+        const {member, account, transactionId} = await sharedAccountScenario();
+        const entries = await prisma.auditLogs.findMany({where: {entity_id: transactionId}});
+        expect(entries).toHaveLength(1);
+        const [entry] = entries;
+        expect(entry.source).toBe("WEB");
+        expect(entry.action).toBe("transaction.create");
+        expect(entry.actor_user_id).toBe(member.user.id);
+        expect(entry.account_id).toBe(account.id);
+        expect(entry.after).toMatchObject({id: transactionId, amount: -42, account_id: account.id});
+
+        const balance = await prisma.auditLogs.findFirstOrThrow({
+            where: {correlation_id: entry.correlation_id, action: "account.balance"},
+        });
+        expect(balance.before).toMatchObject({balance: 0});
+        expect(balance.after).toMatchObject({balance: -42});
+    });
+
+    test("shows each user their own actions and the ones on their accounts", async () => {
+        const {owner, member, stranger, transactionId} = await sharedAccountScenario();
+
+        const ownerView = await request(server)
+            .get("/audit")
+            .query({action: "transaction."})
+            .set("Authorization", `Bearer ${owner.token}`);
+        expect(ownerView.status).toBe(200);
+        expect(ownerView.body.items).toHaveLength(1);
+        expect(ownerView.body.items[0]).toMatchObject({
+            entityId: transactionId,
+            actorUserId: member.user.id,
+            accountName: "Joint",
+        });
+        expect(ownerView.body.items[0].ip).toBeUndefined();
+
+        const memberView = await request(server)
+            .get("/audit")
+            .query({action: "transaction."})
+            .set("Authorization", `Bearer ${member.token}`);
+        expect(memberView.body.items).toHaveLength(1);
+
+        const strangerView = await request(server)
+            .get("/audit")
+            .query({action: "transaction."})
+            .set("Authorization", `Bearer ${stranger.token}`);
+        expect(strangerView.body.total).toBe(0);
+    });
+
+    test("lets the instance owner see everything, by person", async () => {
+        const {owner, member} = await sharedAccountScenario();
+        await prisma.config.upsert({
+            where: {key: ConfigKey.INSTANCE_OWNER},
+            create: {key: ConfigKey.INSTANCE_OWNER, value: owner.user.id},
+            update: {value: owner.user.id},
+        });
+
+        const forbidden = await request(server).get("/admin/audit").set("Authorization", `Bearer ${member.token}`);
+        // InstanceOwnerGuard answers 401, as for every admin route.
+        expect(forbidden.status).toBe(401);
+
+        const all = await request(server)
+            .get("/admin/audit")
+            .query({actorUserId: member.user.id, operation: "CREATE"})
+            .set("Authorization", `Bearer ${owner.token}`);
+        expect(all.status).toBe(200);
+        expect(all.body.items.length).toBeGreaterThan(0);
+        for (const item of all.body.items) expect(item.actorUserId).toBe(member.user.id);
+        expect(all.body.items[0]).toHaveProperty("ip");
+    });
+
+    test("records security events without secrets", async () => {
+        const user = await registerUser(server);
+        const login = await request(server).post("/auth/login").send({email: user.user.email, password: user.password});
+        expect(login.status).toBe(201);
+        const event = await prisma.auditLogs.findFirstOrThrow({where: {action: "auth.login"}});
+        expect(event.actor_user_id).toBe(user.user.id);
+        const register = await prisma.auditLogs.findFirstOrThrow({where: {action: "auth.register"}});
+        expect(JSON.stringify(register.after)).not.toContain("password");
+    });
+
+    test("keeps reads 6 months and changes 1 year", async () => {
+        const now = new Date();
+        const base = {correlation_id: crypto.randomUUID(), source: "MCP" as const, action: "test"};
+        await prisma.auditLogs.createMany({
+            data: [
+                {...base, operation: "READ", created_at: new Date(now.getTime() - 200 * DAY)},
+                {...base, operation: "READ", created_at: new Date(now.getTime() - 100 * DAY)},
+                {...base, operation: "UPDATE", created_at: new Date(now.getTime() - 200 * DAY)},
+                {...base, operation: "UPDATE", created_at: new Date(now.getTime() - 400 * DAY)},
+            ],
+        });
+        const purged = await app.get(AuditService).purgeExpired(now);
+        expect(purged).toEqual({reads: 1, changes: 1});
+        expect(await prisma.auditLogs.count({where: {action: "test"}})).toBe(2);
+    });
+});

@@ -6,6 +6,8 @@ import {TransactionEntity} from "../transaction/models/entities/transaction.enti
 import {Prisma} from "../../../../prisma/generated/client";
 import {TransactionService} from "../transaction/transaction.service";
 import {AccountAccessService} from "../account/account-access.service";
+import {AuditEntry, AuditService, balanceAudit} from "../../audit/audit.service";
+import {AuditOperation} from "../../../../prisma/generated/enums";
 
 type TransactionWithRelations = Prisma.TransactionsGetPayload<{
     include: {
@@ -25,6 +27,7 @@ export class TransferService {
         private readonly prismaService: PrismaService,
         private readonly transactionService: TransactionService,
         private readonly accountAccess: AccountAccessService,
+        private readonly audit: AuditService,
     ) {}
 
     async createTransfer(user: UserEntity, createTransferDto: CreateTransferDto): Promise<TransactionEntity[]> {
@@ -54,14 +57,14 @@ export class TransferService {
                 tx,
             );
 
-            await prisma.accounts.update({
+            const updatedDebitAccount = await prisma.accounts.update({
                 where: {id: debitAccount.id},
                 data: {
                     balance: this.toDecimal(debitAccount.balance - normalizedAmount),
                 },
             });
 
-            await prisma.accounts.update({
+            const updatedCreditAccount = await prisma.accounts.update({
                 where: {id: creditAccount.id},
                 data: {
                     balance: this.toDecimal(creditAccount.balance + normalizedAmount),
@@ -90,12 +93,34 @@ export class TransferService {
                 },
             });
 
-            await prisma.transfers.create({
+            const transfer = await prisma.transfers.create({
                 data: {
                     debit_transaction_id: debitTransaction.id,
                     credit_transaction_id: creditTransaction.id,
                 },
             });
+
+            await this.audit.record(tx, [
+                balanceAudit(updatedDebitAccount, -normalizedAmount),
+                balanceAudit(updatedCreditAccount, normalizedAmount),
+                this.rowAudit(
+                    AuditOperation.CREATE,
+                    "transaction.create",
+                    "transactions",
+                    debitAccount,
+                    null,
+                    debitTransaction,
+                ),
+                this.rowAudit(
+                    AuditOperation.CREATE,
+                    "transaction.create",
+                    "transactions",
+                    creditAccount,
+                    null,
+                    creditTransaction,
+                ),
+                this.rowAudit(AuditOperation.CREATE, "transfer.create", "transfers", debitAccount, null, transfer),
+            ]);
 
             return this.hydrateTransferTransactions(prisma, debitTransaction.id, creditTransaction.id);
         });
@@ -129,6 +154,17 @@ export class TransferService {
             await prisma.transfers.delete({
                 where: {id: transfer.id},
             });
+            await this.audit.record(
+                tx,
+                this.rowAudit(
+                    AuditOperation.DELETE,
+                    "transfer.unlink",
+                    "transfers",
+                    transaction.account,
+                    transfer,
+                    null,
+                ),
+            );
 
             return this.hydrateTransferTransactions(
                 prisma,
@@ -182,11 +218,19 @@ export class TransferService {
         const creditTransactionId = transaction1.amount > 0 ? transaction1.id : transaction2.id;
 
         try {
-            await this.prismaService.transfers.create({
-                data: {
-                    debit_transaction_id: debitTransactionId,
-                    credit_transaction_id: creditTransactionId,
-                },
+            await this.prismaService.$transaction(async (tx) => {
+                const transfer = await tx.transfers.create({
+                    data: {
+                        debit_transaction_id: debitTransactionId,
+                        credit_transaction_id: creditTransactionId,
+                    },
+                });
+                const debitAccount =
+                    transaction1.id === debitTransactionId ? transaction1.account : transaction2.account;
+                await this.audit.record(
+                    tx,
+                    this.rowAudit(AuditOperation.CREATE, "transfer.link", "transfers", debitAccount, null, transfer),
+                );
             });
         } catch (error: unknown) {
             if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -267,6 +311,26 @@ export class TransferService {
             this.transactionService.toTransactionEntity(debitTransaction),
             this.transactionService.toTransactionEntity(creditTransaction),
         ];
+    }
+
+    private rowAudit(
+        operation: AuditOperation,
+        action: string,
+        entityType: string,
+        account: {id: string; user_id: string},
+        before: {id: string} | null,
+        after: {id: string} | null,
+    ): AuditEntry {
+        return {
+            operation,
+            action,
+            entityType,
+            entityId: (after ?? before)!.id,
+            accountId: account.id,
+            accountOwnerId: account.user_id,
+            before: before ?? undefined,
+            after: after ?? undefined,
+        };
     }
 
     private toDecimal(value: number): number {

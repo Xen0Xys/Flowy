@@ -3,7 +3,9 @@ import {JwtService} from "@nestjs/jwt";
 import crypto from "crypto";
 import argon2 from "argon2";
 import {Users} from "../../../prisma/generated/client";
-import {ConfigKey} from "../../../prisma/generated/enums";
+import {AuditOperation, ConfigKey} from "../../../prisma/generated/enums";
+import {AuditService, userSnapshot} from "../audit/audit.service";
+import {actorLabel} from "../../common/context/request-context";
 import {UserEntity} from "../users/user/models/entities/user.entity";
 import {LoginUserEntity} from "../users/user/models/entities/login-user.entity";
 import {MfaChallengeEntity} from "./mfa/models/entities/mfa-challenge.entity";
@@ -23,6 +25,7 @@ export class AuthService {
         private readonly instanceConfigService: InstanceConfigService,
         private readonly jwtService: JwtService,
         private readonly mfaChallengeService: MfaChallengeService,
+        private readonly audit: AuditService,
     ) {}
 
     async generateToken(user: UserEntity): Promise<string> {
@@ -78,6 +81,17 @@ export class AuthService {
             create: {key: ConfigKey.INSTANCE_OWNER, value: user.id},
         });
 
+        await this.audit.record(undefined, {
+            operation: AuditOperation.CREATE,
+            action: "auth.register",
+            entityType: "users",
+            entityId: user.id,
+            accountOwnerId: user.id,
+            actorUserId: user.id,
+            actorLabel: actorLabel(user),
+            after: userSnapshot(user),
+        });
+
         const userEntity: UserEntity = this.toUserEntity(user);
         return new LoginUserEntity({
             user: userEntity,
@@ -109,6 +123,14 @@ export class AuthService {
      * challenge when the account requires one, a session token otherwise.
      */
     async completeLogin(user: Users): Promise<LoginResponse> {
+        await this.audit.event("auth.login", {
+            entityType: "users",
+            entityId: user.id,
+            accountOwnerId: user.id,
+            actorUserId: user.id,
+            actorLabel: actorLabel(user),
+            metadata: {mfaRequired: user.mfa_enabled},
+        });
         if (user.mfa_enabled) {
             const methods = await this.mfaChallengeService.getEnrolledMethods(user.id);
             const challengeToken = await this.mfaChallengeService.generateChallengeToken(user.id);
