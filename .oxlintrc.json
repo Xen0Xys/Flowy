@@ -33,9 +33,15 @@
             }
         },
         {
-            "files": ["server/prisma/seed.ts", "server/prisma/seeds/**"],
+            "files": ["scripts/**", "server/prisma/seed.ts", "server/prisma/seeds/**"],
             "rules": {
                 "no-console": "off"
+            }
+        },
+        {
+            "files": ["release.config.js", "server/prisma.config.ts"],
+            "rules": {
+                "import/no-default-export": "off"
             }
         },
         {

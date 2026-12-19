@@ -56,3 +56,15 @@ jobs:
         if: (github.event_name == 'push' && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
         uses: ./.github/workflows/docker.yml
 
+    release:
+        if: github.event_name == 'push' && !endsWith(github.actor, '[bot]')
+        needs: [lint, typecheck, i18n, test, web-e2e, build, docker]
+        uses: ./.github/workflows/release.yml
+        # A called workflow cannot hold more permissions than its caller job grants.
+        permissions:
+            contents: write
+            issues: write
+            pull-requests: write
+        secrets:
+            RELEASE_APP_CLIENT_ID: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+            RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
