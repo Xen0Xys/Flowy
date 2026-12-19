@@ -2,14 +2,7 @@
 import "reflect-metadata";
 // @ts-ignore
 import {afterEach, beforeEach, describe, expect, mock, test} from "bun:test";
-import {ConfigService} from "@nestjs/config";
 import {UpdatesService} from "../src/modules/updates/updates.service";
-
-function makeConfig(version: string | undefined): ConfigService {
-    return {
-        get: (key: string) => (key === "npm_package_version" ? version : undefined),
-    } as unknown as ConfigService;
-}
 
 const originalFetch = globalThis.fetch;
 
@@ -38,7 +31,7 @@ describe("UpdatesService", () => {
     });
 
     test("getState returns unknown when no version is configured", () => {
-        const service = new UpdatesService(makeConfig(undefined));
+        const service = new UpdatesService("");
         const state = service.getState();
         expect(state.currentVersion).toBe("unknown");
         expect(state.updateAvailable).toBe(false);
@@ -47,7 +40,7 @@ describe("UpdatesService", () => {
     });
 
     test("refresh: skips when current version is unknown", async () => {
-        const service = new UpdatesService(makeConfig(undefined));
+        const service = new UpdatesService("");
         stubFetch([]);
         await service.refresh();
         expect((globalThis.fetch as unknown as {mock: {calls: unknown[]}}).mock.calls.length).toBe(0);
@@ -55,7 +48,7 @@ describe("UpdatesService", () => {
     });
 
     test("refresh: reports update when a newer stable release exists", async () => {
-        const service = new UpdatesService(makeConfig("1.0.0"));
+        const service = new UpdatesService("1.0.0");
         stubFetch([
             {
                 tag_name: "v1.2.0",
@@ -82,7 +75,7 @@ describe("UpdatesService", () => {
     });
 
     test("refresh: excludes prerelease when current version is stable", async () => {
-        const service = new UpdatesService(makeConfig("1.0.0"));
+        const service = new UpdatesService("1.0.0");
         stubFetch([
             {
                 tag_name: "v1.1.0-beta.1",
@@ -98,7 +91,7 @@ describe("UpdatesService", () => {
     });
 
     test("refresh: includes prerelease when current version is itself prerelease", async () => {
-        const service = new UpdatesService(makeConfig("2.0.0-beta.1"));
+        const service = new UpdatesService("2.0.0-beta.1");
         stubFetch([
             {
                 tag_name: "v2.0.0-beta.2",
@@ -116,7 +109,7 @@ describe("UpdatesService", () => {
     });
 
     test("refresh: no update when latest tag is not greater than current", async () => {
-        const service = new UpdatesService(makeConfig("2.0.0"));
+        const service = new UpdatesService("2.0.0");
         stubFetch([
             {
                 tag_name: "v1.9.9",
@@ -132,14 +125,14 @@ describe("UpdatesService", () => {
     });
 
     test("refresh: swallows fetch failure and keeps previous state", async () => {
-        const service = new UpdatesService(makeConfig("1.0.0"));
+        const service = new UpdatesService("1.0.0");
         stubFetch("error body", false, 502);
         await service.refresh();
         expect(service.getState().updateAvailable).toBe(false);
     });
 
     test("refresh: filters out draft releases", async () => {
-        const service = new UpdatesService(makeConfig("1.0.0"));
+        const service = new UpdatesService("1.0.0");
         stubFetch([
             {
                 tag_name: "v9.9.9",
@@ -155,7 +148,7 @@ describe("UpdatesService", () => {
     });
 
     test("refresh: is re-entrant safe (concurrent calls do not double-fetch)", async () => {
-        const service = new UpdatesService(makeConfig("1.0.0"));
+        const service = new UpdatesService("1.0.0");
         let resolveGate: () => void = () => {};
         const gate = new Promise<void>((resolve) => {
             resolveGate = resolve;
@@ -180,7 +173,7 @@ describe("UpdatesService", () => {
     });
 
     test("refresh: sends If-None-Match on second call after receiving an ETag", async () => {
-        const service = new UpdatesService(makeConfig("1.0.0"));
+        const service = new UpdatesService("1.0.0");
         stubFetch([], true, 200, {etag: '"abc"'});
         await service.refresh();
 
@@ -196,7 +189,7 @@ describe("UpdatesService", () => {
     });
 
     test("refresh: surfaces GitHub rate-limit as a warn without changing state", async () => {
-        const service = new UpdatesService(makeConfig("1.0.0"));
+        const service = new UpdatesService("1.0.0");
         // First run seeds a "no update" state so we can verify it stays put.
         stubFetch([], true, 200, {});
         await service.refresh();
@@ -213,7 +206,7 @@ describe("UpdatesService", () => {
     test("parseVersion: strips SemVer +build metadata", async () => {
         // Indirect check via compareVersions through refresh path: build tag
         // should not be considered newer than base version.
-        const service = new UpdatesService(makeConfig("2.0.0"));
+        const service = new UpdatesService("2.0.0");
         stubFetch(
             [
                 {
@@ -235,7 +228,7 @@ describe("UpdatesService", () => {
 
     test("parseVersion: rejects malformed core segments (e.g. '1a.0.0')", async () => {
         // A malformed tag must not be considered a valid upgrade candidate.
-        const service = new UpdatesService(makeConfig("1.0.0"));
+        const service = new UpdatesService("1.0.0");
         stubFetch(
             [
                 {

@@ -1,6 +1,7 @@
 import {Injectable, Logger, OnModuleInit} from "@nestjs/common";
 import {Cron, CronExpression} from "@nestjs/schedule";
 import {UpdatesService} from "./updates.service";
+import {nodeEnv} from "../../common/helper/app-info";
 
 @Injectable()
 export class UpdatesTask implements OnModuleInit {
@@ -9,7 +10,7 @@ export class UpdatesTask implements OnModuleInit {
     constructor(private readonly updatesService: UpdatesService) {}
 
     async onModuleInit(): Promise<void> {
-        if (process.env.NODE_ENV === "test") {
+        if (nodeEnv() === "test") {
             this.logger.debug("Skipping bootstrap update check in test environment");
             return;
         }
@@ -19,7 +20,7 @@ export class UpdatesTask implements OnModuleInit {
 
     @Cron(CronExpression.EVERY_5_MINUTES)
     async runScheduled(): Promise<void> {
-        if (process.env.NODE_ENV === "test") return;
+        if (nodeEnv() === "test") return;
         await this.updatesService.refresh();
     }
 }

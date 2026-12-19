@@ -1,5 +1,4 @@
-import {Injectable, Logger} from "@nestjs/common";
-import {ConfigService} from "@nestjs/config";
+import {Inject, Injectable, Logger} from "@nestjs/common";
 import {LatestReleaseEntity, UpdateStatusEntity} from "./models/entities/update-status.entity";
 
 const GITHUB_REPO = "Xen0Xys/Flowy";
@@ -78,6 +77,9 @@ function compareVersions(a: string, b: string): number {
     return 0;
 }
 
+/** Injection token for the running server version, empty when unknown. */
+export const CURRENT_VERSION = "UPDATES_CURRENT_VERSION";
+
 @Injectable()
 export class UpdatesService {
     private readonly logger = new Logger(UpdatesService.name);
@@ -87,8 +89,8 @@ export class UpdatesService {
     private isFetching = false;
     private lastEtag: string | null = null;
 
-    constructor(private readonly configService: ConfigService) {
-        this.currentVersion = normalizeVersion(this.configService.get<string>("npm_package_version") || "");
+    constructor(@Inject(CURRENT_VERSION) currentVersion: string) {
+        this.currentVersion = normalizeVersion(currentVersion);
     }
 
     getState(): UpdateStatusEntity {

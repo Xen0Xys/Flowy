@@ -3,6 +3,7 @@ import argon2 from "argon2";
 import crypto from "crypto";
 import {PrismaService} from "../../../helper/prisma.service";
 import type {CodeMfaFactor, MfaMethod} from "../mfa-factor.interface";
+import {isProduction} from "../../../../common/helper/app-info";
 
 const CODE_COUNT = 10;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no O/I/0/1
@@ -24,10 +25,9 @@ export class BackupCodeFactorService implements CodeMfaFactor {
 
     async generate(userId: string): Promise<string[]> {
         const codes = Array.from({length: CODE_COUNT}, () => this.randomCode());
-        const params =
-            process.env.NODE_ENV === "production"
-                ? {memoryCost: 2 ** 18, timeCost: 10, parallelism: 4}
-                : {memoryCost: 2 ** 16, timeCost: 2, parallelism: 4};
+        const params = isProduction()
+            ? {memoryCost: 2 ** 18, timeCost: 10, parallelism: 4}
+            : {memoryCost: 2 ** 16, timeCost: 2, parallelism: 4};
 
         const hashes = await Promise.all(
             codes.map((code) =>

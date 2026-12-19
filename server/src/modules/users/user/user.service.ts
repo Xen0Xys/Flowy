@@ -16,6 +16,7 @@ import {Users} from "../../../../prisma/generated/client";
 import {ConfigKey} from "../../../../prisma/generated/enums";
 import {AuthService} from "../../auth/auth.service";
 import argon2 from "argon2";
+import {isProduction} from "../../../common/helper/app-info";
 
 @Injectable()
 export class UserService {
@@ -167,7 +168,7 @@ export class UserService {
     // responsibility of the public callers.
     private async persistPassword(userId: string, password: string): Promise<UserEntity> {
         let hashed: string;
-        if (process.env.NODE_ENV !== "production") {
+        if (!isProduction()) {
             hashed = await argon2.hash(password, {
                 type: argon2.argon2id,
                 memoryCost: 2 ** 16,

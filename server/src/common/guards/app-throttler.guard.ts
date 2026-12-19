@@ -1,13 +1,14 @@
 import {Injectable, ExecutionContext} from "@nestjs/common";
 import {ThrottlerGuard} from "@nestjs/throttler";
 import type {FastifyRequest} from "fastify";
+import {nodeEnv} from "../helper/app-info";
 
 @Injectable()
 export class AppThrottlerGuard extends ThrottlerGuard {
     // Tests generate bursts against these endpoints on purpose; keeping the
     // guard active would flake CI without exercising real rate-limit behavior.
     protected async shouldSkip(_context: ExecutionContext): Promise<boolean> {
-        return process.env.NODE_ENV === "test";
+        return nodeEnv() === "test";
     }
 
     // Key by authenticated user id when available, otherwise fall back to
