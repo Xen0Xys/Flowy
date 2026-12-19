@@ -144,13 +144,17 @@ export class AuthService {
         });
     }
 
+    /** Ends every session of the user, including the ones handed to MCP clients. */
     async invalidateTokens(user: UserEntity): Promise<void> {
-        await this.prismaService.users.update({
-            where: {id: user.id},
-            data: {
-                jwt_id: crypto.randomBytes(16).toString("hex"),
-            },
-        });
+        await this.prismaService.$transaction([
+            this.prismaService.users.update({
+                where: {id: user.id},
+                data: {
+                    jwt_id: crypto.randomBytes(16).toString("hex"),
+                },
+            }),
+            this.prismaService.oAuthGrants.deleteMany({where: {user_id: user.id}}),
+        ]);
     }
 
     private toUserEntity(user: Users): UserEntity {

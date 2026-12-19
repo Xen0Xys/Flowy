@@ -14,12 +14,23 @@ export function configureApp(app: NestFastifyApplication): void {
     const config = app.get(ConfigService);
     const devLike = isDevLike();
 
-    app.setGlobalPrefix(config.get<string>("PREFIX") ?? "");
+    const prefix = config.get<string>("PREFIX") ?? "";
+    app.setGlobalPrefix(prefix);
 
     const corsOrigins = (config.get<string>("CORS_ORIGINS") ?? "")
         .split(",")
         .map((origin) => origin.trim())
         .filter(Boolean);
+
+    // Endpoints MCP clients call from anywhere, authenticated by bearer token or PKCE rather than
+    // cookies: open CORS, without credentials, and no CSRF check.
+    const tokenRoutes = ["oauth/token", "oauth/register", "oauth/revoke", "mcp"];
+    const routePrefix = prefix ? `/${prefix.replace(/^\/+|\/+$/g, "")}` : "";
+    const publicPaths = new Set(tokenRoutes.map((route) => `${routePrefix}/${route}`));
+    const isPublicPath = (url: string): boolean => {
+        const path = url.split("?")[0];
+        return path.includes("/.well-known/") || publicPaths.has(path);
+    };
 
     app.useSecurityHeaders({
         contentSecurityPolicy: {
@@ -47,13 +58,31 @@ export function configureApp(app: NestFastifyApplication): void {
 
     // Fetch Metadata based (`Sec-Fetch-Site` + `Origin`/`Host`): the frontend origin only has to be
     // listed in CORS_ORIGINS.
-    app.enableCsrfProtection({trustedOrigins: corsOrigins});
+    app.enableCsrfProtection({trustedOrigins: corsOrigins, exclude: tokenRoutes});
 
-    app.enableCors({
-        origin: corsOrigins,
-        credentials: true,
-        methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
-        allowedHeaders: ["Content-Type", "Authorization"],
+    app.enableCors((request, callback) => {
+        if (isPublicPath(request.url)) {
+            callback(null, {
+                origin: "*",
+                credentials: false,
+                methods: ["GET", "POST", "DELETE", "OPTIONS"],
+                allowedHeaders: [
+                    "Content-Type",
+                    "Authorization",
+                    "Mcp-Protocol-Version",
+                    "Mcp-Session-Id",
+                    "Last-Event-ID",
+                ],
+                exposedHeaders: ["WWW-Authenticate", "Mcp-Session-Id", "Mcp-Protocol-Version"],
+            });
+            return;
+        }
+        callback(null, {
+            origin: corsOrigins,
+            credentials: true,
+            methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+            allowedHeaders: ["Content-Type", "Authorization"],
+        });
     });
 
     app.use(new LoggerMiddleware().use);

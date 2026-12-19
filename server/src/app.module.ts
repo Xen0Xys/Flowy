@@ -25,6 +25,7 @@ import {envSchema} from "./common/config/env.schema";
 import {JwtModule} from "@nestjs/jwt";
 import {AuditModule} from "./modules/audit/audit.module";
 import {RequestContextInterceptor} from "./common/interceptors/request-context.interceptor";
+import {OAuthModule} from "./modules/auth/oauth/oauth.module";
 
 @Module({
     imports: [
@@ -74,6 +75,7 @@ import {RequestContextInterceptor} from "./common/interceptors/request-context.i
         BudgetModule,
         RecurringTransactionModule,
         ReportModule,
+        OAuthModule,
     ],
     controllers: [AppController],
     providers: [
