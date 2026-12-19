@@ -3,15 +3,33 @@ import {PrismaService, TxClient} from "../../helper/prisma.service";
 import {UserEntity} from "../../users/user/models/entities/user.entity";
 import {AccountSharePermission} from "../../../../prisma/generated/enums";
 import {Accounts} from "../../../../prisma/generated/client";
+import {RequestContext} from "../../../common/context/request-context";
 
 export type AccessLevel = "owner" | "write" | "read";
 export type RequiredAccessLevel = "read" | "write";
 
+/**
+ * Also enforces the account selection a user made for MCP clients: during an MCP call, accounts
+ * outside it behave as if they were not shared with the user.
+ */
 @Injectable()
 export class AccountAccessService {
     constructor(private readonly prismaService: PrismaService) {}
 
+    /** Keeps the items whose account is within the MCP selection of the current call, if any. */
+    filterToScope<T>(items: T[], accountIdOf: (item: T) => string): T[] {
+        const allowed = RequestContext.isMcp() ? RequestContext.current()?.mcpAccountIds : null;
+        if (!allowed) return items;
+        const set = new Set(allowed);
+        return items.filter((item) => set.has(accountIdOf(item)));
+    }
+
+    private inScope(accountId: string): boolean {
+        return this.filterToScope([accountId], (id) => id).length === 1;
+    }
+
     async getAccessLevel(user: UserEntity, accountId: string, tx?: TxClient): Promise<AccessLevel | null> {
+        if (!this.inScope(accountId)) return null;
         const prisma = this.prismaService.withTx(tx);
         const account = await prisma.accounts.findUnique({
             where: {id: accountId},
@@ -38,7 +56,7 @@ export class AccountAccessService {
         const account = await prisma.accounts.findUnique({
             where: {id: accountId},
         });
-        if (!account) throw new NotFoundException("Account not found");
+        if (!account || !this.inScope(accountId)) throw new NotFoundException("Account not found");
 
         if (account.user_id === user.id) return account;
 
@@ -76,7 +94,7 @@ export class AccountAccessService {
                 select: {account_id: true},
             }),
         ]);
-        return [...owned.map((a) => a.id), ...shared.map((s) => s.account_id)];
+        return this.filterToScope([...owned.map((a) => a.id), ...shared.map((s) => s.account_id)], (id) => id);
     }
 
     async getAccessMap(user: UserEntity, accountIds: string[], tx?: TxClient): Promise<Map<string, AccessLevel>> {
@@ -84,7 +102,7 @@ export class AccountAccessService {
         if (accountIds.length === 0) return map;
 
         const prisma = this.prismaService.withTx(tx);
-        const uniqueIds = Array.from(new Set(accountIds));
+        const uniqueIds = this.filterToScope(Array.from(new Set(accountIds)), (id) => id);
 
         const [owned, shared] = await Promise.all([
             prisma.accounts.findMany({

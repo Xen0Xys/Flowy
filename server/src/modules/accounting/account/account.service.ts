@@ -199,7 +199,7 @@ export class AccountService implements OnModuleInit {
             const {_count, user: owner, ...rest} = account;
             return this.toAccountEntity(rest, owner.username, permission === "WRITE" ? "write" : "read", _count.shares);
         });
-        return [...ownedEntities, ...sharedEntities];
+        return this.accountAccess.filterToScope([...ownedEntities, ...sharedEntities], (account) => account.id);
     }
 
     async getAccount(user: UserEntity, id: string): Promise<AccountEntity> {

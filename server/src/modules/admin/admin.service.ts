@@ -1,7 +1,8 @@
-import {Injectable, Logger, NotFoundException, UnauthorizedException} from "@nestjs/common";
+import {BadRequestException, Injectable, Logger, NotFoundException, UnauthorizedException} from "@nestjs/common";
 import {InstanceSettingsEntity} from "./models/entities/instance-settings.entity";
 import {AuditOperation, ConfigKey, UserRoles} from "../../../prisma/generated/enums";
 import {PrismaService} from "../helper/prisma.service";
+import {McpConfigService} from "../helper/mcp-config.service";
 import {AuditService, userSnapshot} from "../audit/audit.service";
 import {UserService} from "../users/user/user.service";
 import {UserEntity} from "../users/user/models/entities/user.entity";
@@ -15,6 +16,7 @@ export class AdminService {
         private readonly prisma: PrismaService,
         private readonly userService: UserService,
         private readonly mfaService: MfaService,
+        private readonly mcpConfig: McpConfigService,
         private readonly audit: AuditService,
     ) {}
 
@@ -25,11 +27,22 @@ export class AdminService {
         return new InstanceSettingsEntity({
             registrationEnabled: map[ConfigKey.REGISTRATION_ENABLED] === "true",
             instanceOwner: map[ConfigKey.INSTANCE_OWNER],
+            mcpEnabled: map[ConfigKey.MCP_ENABLED] === "true",
+            mcpAvailable: this.mcpConfig.hasPublicUrls(),
+            mcpServerUrl: this.mcpConfig.resource(),
         });
     }
 
     async updateRegistrationEnabled(value: boolean): Promise<void> {
         await this.setConfigFlag(ConfigKey.REGISTRATION_ENABLED, value, "admin.registration_enabled");
+    }
+
+    async updateMcpEnabled(value: boolean): Promise<void> {
+        if (value && !this.mcpConfig.hasPublicUrls()) {
+            throw new BadRequestException("BACKEND_URL and FRONTEND_URL must be set before enabling MCP");
+        }
+        await this.setConfigFlag(ConfigKey.MCP_ENABLED, value, "admin.mcp_enabled");
+        if (!value) await this.prisma.oAuthGrants.deleteMany({});
     }
 
     private async setConfigFlag(key: ConfigKey, value: boolean, action: string): Promise<void> {

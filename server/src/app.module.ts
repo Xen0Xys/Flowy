@@ -26,6 +26,7 @@ import {JwtModule} from "@nestjs/jwt";
 import {AuditModule} from "./modules/audit/audit.module";
 import {RequestContextInterceptor} from "./common/interceptors/request-context.interceptor";
 import {OAuthModule} from "./modules/auth/oauth/oauth.module";
+import {FlowyMcpModule} from "./modules/mcp/flowy-mcp.module";
 
 @Module({
     imports: [
@@ -76,6 +77,7 @@ import {OAuthModule} from "./modules/auth/oauth/oauth.module";
         RecurringTransactionModule,
         ReportModule,
         OAuthModule,
+        FlowyMcpModule,
     ],
     controllers: [AppController],
     providers: [

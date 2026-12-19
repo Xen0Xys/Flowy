@@ -73,10 +73,12 @@ export class BudgetService {
             },
         });
 
-        return candidates.map((budget) => {
-            const permission = this.effectivePermissionFromSets(user, budget, writableSet);
-            return this.toBudgetEntity(budget, permission);
-        });
+        return candidates
+            .filter((budget) => this.withinMcpScope(budget))
+            .map((budget) => {
+                const permission = this.effectivePermissionFromSets(user, budget, writableSet);
+                return this.toBudgetEntity(budget, permission);
+            });
     }
 
     // In-memory permission derivation for a budget whose accounts are known
@@ -543,6 +545,7 @@ export class BudgetService {
         budget: BudgetWithRelations,
         tx?: TxClient,
     ): Promise<AccessLevel | null> {
+        if (!this.withinMcpScope(budget)) return null;
         if (budget.user_id === user.id) return "owner";
         const accountIds = budget.accounts.map((a) => a.account_id);
         if (accountIds.length === 0) return null;
@@ -555,6 +558,11 @@ export class BudgetService {
             if (level === "read") hasRead = true;
         }
         return hasRead ? "read" : "write";
+    }
+
+    /** An MCP client limited to some accounts must not see a budget, even owned, that spans others. */
+    private withinMcpScope(budget: {accounts: {account_id: string}[]}): boolean {
+        return this.accountAccess.filterToScope(budget.accounts, (a) => a.account_id).length === budget.accounts.length;
     }
 
     private toBudgetEntity(budget: BudgetWithRelations, effectivePermission: AccessLevel): BudgetEntity {

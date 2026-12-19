@@ -20,6 +20,11 @@ export class PrismaExceptionFilter extends BaseExceptionFilter implements Except
 
     catch(exception: Prisma.PrismaClientKnownRequestError, host: ArgumentsHost) {
         const mapped = this.mapToHttpException(exception);
+        if (host.getType<string>() === "mcp") {
+            // `@nestjs/mcp` turns what the filter throws into the tool result or protocol error.
+            if (!mapped) this.logger.error(`Unmapped Prisma error ${exception.code}: ${exception.message}`);
+            throw mapped ?? exception;
+        }
         if (mapped) {
             // oxlint-disable-next-line promise/valid-params
             super.catch(mapped, host);

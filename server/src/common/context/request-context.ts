@@ -12,6 +12,8 @@ export interface RequestContextStore {
     oauthClientName?: string;
     ip?: string;
     userAgent?: string;
+    /** Accounts an MCP caller may reach; `null` when every accessible account is allowed. */
+    mcpAccountIds?: string[] | null;
 }
 
 const storage = new AsyncLocalStorage<RequestContextStore>();
@@ -23,6 +25,10 @@ export const RequestContext = {
 
     current(): RequestContextStore | undefined {
         return storage.getStore();
+    },
+
+    isMcp(): boolean {
+        return storage.getStore()?.source === AuditSource.MCP;
     },
 };
 
