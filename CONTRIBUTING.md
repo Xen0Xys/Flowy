@@ -62,7 +62,7 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 ```
 
 - **type** (required): `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
-- **scope** (optional): one of `web`, `server`, `prisma`, `docker`, `ci`, `deps`, `docs`, `release`, `seed`, `security`, `i18n`, `auth`, `sso`, `mfa`, `users`, `admin`, `accounting`, `accounts`, `transactions`, `transfers`, `budgets`, `recurring`, `references`, `reports`, `updates`, `import`, `settings`, `onboarding`
+- **scope** (optional): one of `web`, `server`, `prisma`, `docker`, `ci`, `deps`, `docs`, `release`, `seed`, `security`, `i18n`, `auth`, `sso`, `mfa`, `users`, `admin`, `accounting`, `accounts`, `transactions`, `transfers`, `budgets`, `recurring`, `references`, `reports`, `updates`, `import`, `settings`, `onboarding`, `mcp`, `oauth`, `audit`
 - **!** (optional): marks a breaking change
 - **subject** (required): imperative mood, 100 characters max (Angular convention)
 
