@@ -347,6 +347,15 @@ In production, deploy this file via the Coolify UI with all required `SERVICE_*`
 | SSO login: "Invalid or expired sign-in link"                      | Login ticket older than 60 s or already used                 | Start the SSO login again                                                                                                                    |
 | Boot fails: `WEBAUTHN_RP_ID must be set explicitly in production` | Variable missing; Docker defaults `NODE_ENV` to `production` | Set `WEBAUTHN_RP_ID=<frontend-hostname>` in `.env` (no scheme, no port)                                                                      |
 
+## 8. Upgrading from 1.x
+
+Migrations run automatically at startup, but a 1.x configuration needs these changes first:
+
+- Set `WEBAUTHN_RP_ID` to the frontend hostname (see §2.1): the API refuses to start without it in production.
+- Make every `CORS_ORIGINS` entry an exact origin (`scheme://host[:port]`, no trailing slash, path or wildcard): an invalid entry stops the API at startup, and state-changing requests from other origins are rejected by the CSRF check.
+- Swagger (`/api`) is no longer served in production images.
+- If you copied an older Compose file, switch the healthchecks to `/health` as in the current `docker-compose.yaml`.
+
 ---
 
 You now have deployment documentation aligned with the 3 Compose strategies in this project.
