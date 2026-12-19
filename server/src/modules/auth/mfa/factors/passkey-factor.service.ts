@@ -7,7 +7,7 @@ import {
 } from "@simplewebauthn/server";
 import type {
     AuthenticationResponseJSON,
-    AuthenticatorTransportFuture,
+    AuthenticatorTransport,
     PublicKeyCredentialCreationOptionsJSON,
     PublicKeyCredentialRequestOptionsJSON,
     RegistrationResponseJSON,
@@ -21,26 +21,16 @@ const CHALLENGE_PURPOSE_REGISTER = "registration";
 const CHALLENGE_PURPOSE_AUTH = "authentication";
 const CHALLENGE_PURPOSE_SETTINGS = "settings-verify";
 
-const ALLOWED_TRANSPORTS: readonly AuthenticatorTransportFuture[] = [
-    "usb",
-    "nfc",
-    "ble",
-    "internal",
-    "hybrid",
-    "smart-card",
-    "cable",
-];
+const ALLOWED_TRANSPORTS: readonly AuthenticatorTransport[] = ["usb", "nfc", "ble", "internal", "hybrid"];
 
-function toTransports(values: string[]): AuthenticatorTransportFuture[] {
-    return values.filter((v): v is AuthenticatorTransportFuture =>
-        (ALLOWED_TRANSPORTS as readonly string[]).includes(v),
-    );
+function toTransports(values: string[]): AuthenticatorTransport[] {
+    return values.filter((v): v is AuthenticatorTransport => (ALLOWED_TRANSPORTS as readonly string[]).includes(v));
 }
 
-function encodeUserHandle(userId: string): Buffer {
+function encodeUserHandle(userId: string): Uint8Array<ArrayBuffer> {
     // Encode the UUID as its raw 16 bytes rather than the ASCII string; keeps the
     // credential storage compact and hides the DB key format from authenticators.
-    return Buffer.from(userId.replace(/-/g, ""), "hex");
+    return new Uint8Array(Buffer.from(userId.replace(/-/g, ""), "hex"));
 }
 
 export interface PasskeySummary {

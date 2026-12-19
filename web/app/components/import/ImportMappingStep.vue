@@ -132,7 +132,7 @@ const canProceed = computed(() => {
                         </Label>
                         <Select
                             :model-value="mapping.date?.toString()"
-                            @update:model-value="handleMappingUpdate('date', $event ? parseInt($event) : null)">
+                            @update:model-value="handleMappingUpdate('date', $event ? parseInt(String($event)) : null)">
                             <SelectTrigger>
                                 <SelectValue :placeholder="t('import.mapping.selectColumn')" />
                             </SelectTrigger>
@@ -179,7 +179,9 @@ const canProceed = computed(() => {
                         </Label>
                         <Select
                             :model-value="mapping.description?.toString()"
-                            @update:model-value="handleMappingUpdate('description', $event ? parseInt($event) : null)">
+                            @update:model-value="
+                                handleMappingUpdate('description', $event ? parseInt(String($event)) : null)
+                            ">
                             <SelectTrigger>
                                 <SelectValue :placeholder="t('import.mapping.selectColumn')" />
                             </SelectTrigger>
@@ -210,7 +212,9 @@ const canProceed = computed(() => {
                     <div v-if="!isDualAmount" class="max-w-xs space-y-2">
                         <Select
                             :model-value="mapping.amount?.toString()"
-                            @update:model-value="handleMappingUpdate('amount', $event ? parseInt($event) : null)">
+                            @update:model-value="
+                                handleMappingUpdate('amount', $event ? parseInt(String($event)) : null)
+                            ">
                             <SelectTrigger>
                                 <SelectValue :placeholder="t('import.mapping.selectColumn')" />
                             </SelectTrigger>
@@ -233,7 +237,9 @@ const canProceed = computed(() => {
                             </Label>
                             <Select
                                 :model-value="mapping.credit?.toString()"
-                                @update:model-value="handleMappingUpdate('credit', $event ? parseInt($event) : null)">
+                                @update:model-value="
+                                    handleMappingUpdate('credit', $event ? parseInt(String($event)) : null)
+                                ">
                                 <SelectTrigger>
                                     <SelectValue :placeholder="t('import.mapping.selectColumn')" />
                                 </SelectTrigger>
@@ -254,7 +260,9 @@ const canProceed = computed(() => {
                             </Label>
                             <Select
                                 :model-value="mapping.debit?.toString()"
-                                @update:model-value="handleMappingUpdate('debit', $event ? parseInt($event) : null)">
+                                @update:model-value="
+                                    handleMappingUpdate('debit', $event ? parseInt(String($event)) : null)
+                                ">
                                 <SelectTrigger>
                                     <SelectValue :placeholder="t('import.mapping.selectColumn')" />
                                 </SelectTrigger>

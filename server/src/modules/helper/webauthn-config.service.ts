@@ -1,4 +1,5 @@
 import {Injectable, Logger} from "@nestjs/common";
+import {isProduction} from "../../common/helper/app-info";
 
 @Injectable()
 export class WebAuthnConfigService {
@@ -21,7 +22,7 @@ export class WebAuthnConfigService {
         if (explicitRpID) {
             this._rpID = explicitRpID;
         } else {
-            if (process.env.NODE_ENV === "production") {
+            if (isProduction()) {
                 throw new Error(
                     "WEBAUTHN_RP_ID must be set explicitly in production; changing it invalidates every existing passkey",
                 );

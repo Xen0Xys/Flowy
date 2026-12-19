@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import type {AcceptableValue} from "reka-ui";
 import {computed} from "vue";
 import {ChevronsUpDown, Plus} from "@lucide/vue";
 import {Icon} from "#components";
@@ -43,7 +44,7 @@ const selectedItem = computed(() => {
     return props.items.find((i) => i.id === props.modelValue) ?? null;
 });
 
-const onValueChange = (value: string | number | boolean | Array<string | number | boolean>) => {
+const onValueChange = (value: AcceptableValue) => {
     const next = String(value);
     if (next === "__create__") {
         emit("create");

@@ -22,5 +22,6 @@
         "noFallthroughCasesInSwitch": false,
         "strictPropertyInitialization": false,
         "types": ["bun"]
-    }
+    },
+    "exclude": ["node_modules", "dist", "prisma/generated"]
 }

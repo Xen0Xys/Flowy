@@ -10,6 +10,7 @@ import {MfaChallengeEntity} from "./mfa/models/entities/mfa-challenge.entity";
 import {MfaChallengeService} from "./mfa/mfa-challenge.service";
 import {InstanceConfigService} from "../helper/instance-config.service";
 import {PrismaService} from "../helper/prisma.service";
+import {isProduction} from "../../common/helper/app-info";
 
 export type LoginResponse = LoginUserEntity | MfaChallengeEntity;
 
@@ -45,7 +46,7 @@ export class AuthService {
         if (existingUser) throw new ConflictException("Username or email already exists");
 
         let hashed: string;
-        if (process.env.NODE_ENV !== "production") {
+        if (!isProduction()) {
             hashed = await argon2.hash(password, {
                 type: argon2.argon2id,
                 memoryCost: 2 ** 16,

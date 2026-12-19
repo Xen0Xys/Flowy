@@ -1,6 +1,7 @@
 import {Injectable, InternalServerErrorException, Logger, OnModuleInit} from "@nestjs/common";
 import argon2 from "argon2";
 import crypto from "crypto";
+import {isProduction} from "../../common/helper/app-info";
 
 // Fixed, non-secret salt: argon2 needs a salt but here we need determinism
 // across restarts. Security comes from APP_SECRET, not from this salt.
@@ -15,10 +16,9 @@ export class MfaCryptoService implements OnModuleInit {
         const secret = process.env.APP_SECRET;
         if (!secret) throw new Error("APP_SECRET is required to derive MFA encryption key");
 
-        const params =
-            process.env.NODE_ENV === "production"
-                ? {memoryCost: 2 ** 18, timeCost: 10, parallelism: 4}
-                : {memoryCost: 2 ** 16, timeCost: 2, parallelism: 4};
+        const params = isProduction()
+            ? {memoryCost: 2 ** 18, timeCost: 10, parallelism: 4}
+            : {memoryCost: 2 ** 16, timeCost: 2, parallelism: 4};
 
         this.key = await argon2.hash(secret, {
             type: argon2.argon2id,

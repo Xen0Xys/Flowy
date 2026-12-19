@@ -1,0 +1,58 @@
+name: Web E2E
+
+on:
+    workflow_call:
+
+jobs:
+    test-web-e2e:
+        name: Test web (Playwright)
+        timeout-minutes: 20
+        runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:18-alpine
+                env:
+                    POSTGRES_USER: postgres
+                    POSTGRES_PASSWORD: postgres
+                    POSTGRES_DB: flowy_test
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flowy_test
+            APP_SECRET: supersecret
+            APP_NAME: "Flowy Server"
+            NODE_ENV: test
+            NUXT_PUBLIC_API_BASE: "http://localhost:4000"
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v7
+
+            - name: Setup Bun and dependencies
+              uses: ./.github/actions/setup-bun-deps
+
+            - name: Prepare database
+              working-directory: server
+              run: |
+                  bun run prisma:generate
+                  bun run prisma:deploy
+                  bun run prisma:seed
+
+            - name: Start backend
+              working-directory: server
+              run: bun run dev &
+
+            - name: Wait for backend to be ready
+              run: bunx wait-on http://localhost:4000/health -t 60000
+
+            - name: Install Playwright browsers
+              working-directory: web
+              run: bunx playwright install --with-deps
+
+            - name: Run web tests
+              working-directory: web
+              run: bun run test

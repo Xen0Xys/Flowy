@@ -1,28 +1,21 @@
 name: Lint
 
 on:
-    pull_request:
-    push:
-        branches:
-            - main
-
-permissions:
-    contents: read
+    workflow_call:
 
 jobs:
     lint:
+        name: Lint & format
+        timeout-minutes: 10
         runs-on: ubuntu-latest
         steps:
             - name: Checkout repository
-              uses: actions/checkout@v6
+              uses: actions/checkout@v7
 
-            - name: Setup Bun
-              uses: oven-sh/setup-bun@v2
+            - name: Setup Bun and dependencies
+              uses: ./.github/actions/setup-bun-deps
               with:
-                  bun-version: 1.4.2
+                  filter: ./
 
-            - name: Install dependencies
-              run: bun install
-
-            - name: Run linter & prettier
+            - name: oxlint + oxfmt --check
               run: bun run lint

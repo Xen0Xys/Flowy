@@ -47,6 +47,8 @@ Notes:
 - `CORS_ORIGINS` is a comma-separated list of exact origins (`scheme://host[:port]`): no trailing slash, path or wildcard. It also feeds the CSRF trusted origins, so an invalid entry stops the API at startup.
 - **`WEBAUTHN_RP_ID` is required in production** (Docker defaults `NODE_ENV` to `production`). It is the passkey Relying Party ID: hostname only, no scheme, no port. Changing it invalidates every registered passkey, so set it explicitly and keep it stable across deploys. In dev/test only, it is derived from the first `CORS_ORIGINS` hostname.
 - `WEBAUTHN_RP_NAME` and `WEBAUTHN_ORIGINS` are optional. When unset, they default to `APP_NAME` and `CORS_ORIGINS` respectively.
+- `TRUST_PROXY=true` (in `.env`, loaded by `docker-compose.yaml`) makes the API trust `X-Forwarded-*` headers. Set it only when the API sits behind a reverse proxy: otherwise a client can spoof its IP and bypass the rate limit. `docker-compose.coolify.yaml` sets it, since Coolify always proxies.
+- Every backend variable is validated at startup (`server/src/common/config/env.schema.ts`): an invalid value stops the API with an explicit error.
 
 ### 2.2 Coolify-specific variables
 
@@ -289,8 +291,10 @@ Important: this variant has no `build` section for `server` and `web`. Make sure
 
 This file builds locally:
 
-- `./server/Dockerfile` with `DATABASE_URL` passed as a build arg
+- `./server/Dockerfile`
 - `./web/Dockerfile`
+
+Both use the repository root as build context (shared `bun.lock`). To build an image by hand: `docker build -f server/Dockerfile -t flowy-server .` (same for `web/`).
 
 Commands:
 
@@ -325,8 +329,8 @@ In production, deploy this file via the Coolify UI with all required `SERVICE_*`
 ## 6. Health checks and persistence
 
 - Postgres: `pg_isready` healthcheck
-- API: `curl http://<service>:4000/health` healthcheck
-- Web: `curl http://<service>:3000/` healthcheck
+- API: `wget http://127.0.0.1:4000/health` healthcheck (liveness); `/health/ready` also checks the database
+- Web: `wget http://127.0.0.1:3000/health` healthcheck; it starts once the API is healthy
 - Persistent volume: `flowy-db-data` mounted to `/var/lib/postgresql`
 
 ## 7. Quick troubleshooting

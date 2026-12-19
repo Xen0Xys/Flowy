@@ -1,4 +1,4 @@
-import {BadRequestException, Injectable, Logger, NotFoundException} from "@nestjs/common";
+import {BadRequestException, Injectable, NotFoundException} from "@nestjs/common";
 import {PrismaService, TxClient} from "../../helper/prisma.service";
 import {UserEntity} from "../../users/user/models/entities/user.entity";
 import {CreateRecurringTransactionDto} from "./models/dto/create-recurring-transaction.dto";
@@ -26,8 +26,6 @@ const EXECUTIONS_LOOKUP_MARGIN_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class RecurringTransactionService {
-    private readonly logger = new Logger(RecurringTransactionService.name);
-
     constructor(
         private readonly prismaService: PrismaService,
         private readonly accountAccess: AccountAccessService,

@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import type {AcceptableValue} from "reka-ui";
 import type {Delimiter} from "~/composables/useCsvParser";
 import type {Account} from "~/stores/account.store";
 import {cn} from "~/lib/utils";
@@ -63,7 +64,7 @@ const canProceed = computed(() => {
     return localSelectedAccountId.value !== null;
 });
 
-function handleDelimiterChange(value: string) {
+function handleDelimiterChange(value: AcceptableValue) {
     emit("update:delimiter", value as Delimiter);
 }
 

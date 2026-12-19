@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import {computed, ref, watch} from "vue";
+import {computed, ref, watch, type Ref} from "vue";
 import {useI18n} from "vue-i18n";
 import {CalendarDate, getLocalTimeZone, today} from "@internationalized/date";
 import type {DateRange, DateValue} from "reka-ui";
@@ -60,7 +60,7 @@ const {t, locale} = useI18n();
 
 const localTz = getLocalTimeZone();
 
-const rangeDraft = ref<DateRange>({start: undefined, end: undefined});
+const rangeDraft = ref<DateRange>({start: undefined, end: undefined}) as Ref<DateRange>;
 const isCustomOpen = ref(false);
 const isAccountsOpen = ref(false);
 const isCategoriesOpen = ref(false);

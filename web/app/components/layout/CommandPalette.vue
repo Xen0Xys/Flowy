@@ -61,7 +61,7 @@ watch(
     },
 );
 
-function run(action: () => void | Promise<void>) {
+function run(action: () => unknown) {
     open.value = false;
     void action();
 }

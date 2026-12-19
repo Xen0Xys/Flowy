@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import {computed, onMounted, ref, watch} from "vue";
+import {computed, onMounted, ref, watch, type Ref} from "vue";
 import type {DateRange} from "reka-ui";
 import {useMediaQuery, useVModel} from "@vueuse/core";
 import {useI18n} from "vue-i18n";
@@ -98,7 +98,11 @@ const isReducedHeight = useMediaQuery("(max-height: 1080px)");
 const {locale, t} = useI18n();
 const DESKTOP_FILTERS_VISIBILITY_STORAGE_KEY = "flowy:transactions:desktop-filters-visible";
 
-const filters = useVModel(props, "modelValue", emit, {passive: true, deep: true, clone: (v) => ({...v})});
+const filters = useVModel(props, "modelValue", emit, {
+    passive: true,
+    deep: true,
+    clone: (v) => ({...v}),
+}) as Ref<TransactionFilters>;
 
 const isSheetOpen = ref(false);
 const areDesktopFiltersVisible = ref(true);

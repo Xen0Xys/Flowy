@@ -172,7 +172,8 @@ function handleMappingUpdate(mapping: ColumnMapping) {
     let nextMapping = mapping;
 
     const dateColumnChanged = mapping.date !== previousMapping.date;
-    const shouldAutoDetectDateFormat = dateColumnChanged && mapping.date !== null && mapping.dateFormat === null;
+    const dateColumn = mapping.date;
+    const shouldAutoDetectDateFormat = dateColumnChanged && dateColumn !== null && mapping.dateFormat === null;
 
     if (shouldAutoDetectDateFormat) {
         const hasHeaders = importState.value.fileConfig.hasHeaders;
@@ -180,7 +181,7 @@ function handleMappingUpdate(mapping: ColumnMapping) {
 
         let detectedFormat: DateFormat | null = null;
         for (const row of rows) {
-            const value = row?.[mapping.date] ?? "";
+            const value = row?.[dateColumn] ?? "";
             const format = detectDateFormat(value);
             if (format) {
                 detectedFormat = format;

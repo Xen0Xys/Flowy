@@ -1,0 +1,30 @@
+version: 2
+
+# npm dependencies are bumped by hand: they are pinned exactly and filtered by
+# bunfig.toml minimumReleaseAge, which Dependabot does not know about.
+# Bumps target next (the default branch is main) so that they ship in a beta first.
+updates:
+    - package-ecosystem: github-actions
+      directory: /
+      target-branch: next
+      schedule:
+          interval: weekly
+      commit-message:
+          prefix: ci
+      groups:
+          actions:
+              patterns: ["*"]
+
+    - package-ecosystem: docker
+      directories:
+          - /server
+          - /web
+      target-branch: next
+      schedule:
+          interval: weekly
+      commit-message:
+          prefix: build
+          include: scope
+      groups:
+          bun-image:
+              patterns: ["oven/bun"]

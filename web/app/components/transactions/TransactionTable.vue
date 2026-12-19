@@ -79,7 +79,7 @@ const dayLongFormatter = computed(
 );
 
 const formatDayGroupLabel = (dayKey: string): string => {
-    const [year, month, day] = dayKey.split("-").map(Number);
+    const [year = 0, month = 1, day = 1] = dayKey.split("-").map(Number);
     const date = new Date(year, month - 1, day);
 
     const today = new Date();
@@ -163,8 +163,8 @@ const rowIconClass = (tx: Transaction): string => {
     return "text-destructive bg-destructive/10 border-destructive/30";
 };
 
-const columns = computed<ColumnDef<Transaction>[]>(() => {
-    const baseColumns: ColumnDef<Transaction>[] = [
+const columns = computed<ColumnDef<typeof features, Transaction>[]>(() => {
+    const baseColumns: ColumnDef<typeof features, Transaction>[] = [
         {
             accessorKey: "date",
             header: t("transactions.table.date"),
@@ -192,14 +192,14 @@ const columns = computed<ColumnDef<Transaction>[]>(() => {
         return baseColumns;
     }
 
-    const accountColumn: ColumnDef<Transaction> = {
+    const accountColumn: ColumnDef<typeof features, Transaction> = {
         id: "account",
         accessorFn: (row) => props.accountNameById?.[row.accountId] || "-",
         header: t("transactions.table.account"),
         enableSorting: true,
     };
 
-    return [baseColumns[0], accountColumn, ...baseColumns.slice(1)];
+    return [...baseColumns.slice(0, 1), accountColumn, ...baseColumns.slice(1)];
 });
 
 const features = tableFeatures({
@@ -373,7 +373,7 @@ const table = useTable({
                             cell.column.id === 'amount' ? 'w-[150px]' : '',
                         ]">
                         <template v-if="cell.column.id === 'date'">
-                            {{ formatDate(cell.getValue()) }}
+                            {{ formatDate(cell.getValue() as string) }}
                         </template>
 
                         <template v-else-if="cell.column.id === 'description'">
@@ -431,8 +431,8 @@ const table = useTable({
                         </template>
 
                         <template v-else-if="cell.column.id === 'amount'">
-                            <span :class="amountClass(cell.getValue())" class="font-medium">
-                                {{ formatCurrency(cell.getValue()) }}
+                            <span :class="amountClass(cell.getValue() as number)" class="font-medium">
+                                {{ formatCurrency(cell.getValue() as number) }}
                             </span>
                         </template>
 

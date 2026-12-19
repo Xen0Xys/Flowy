@@ -206,7 +206,7 @@ const hasSelection = computed(() => Boolean(internalValue.value?.start || intern
                         v-model="internalValue"
                         :number-of-months="isMobile ? 1 : 2"
                         initial-focus
-                        @update:start-value="(startDate) => (internalValue = {start: startDate})" />
+                        @update:start-value="(startDate) => (internalValue = {start: startDate, end: undefined})" />
                 </div>
             </PopoverContent>
         </Popover>

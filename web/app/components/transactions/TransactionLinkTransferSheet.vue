@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import type {AcceptableValue} from "reka-ui";
 import {computed, ref, watch} from "vue";
 import {useI18n} from "vue-i18n";
 import {toast} from "vue-sonner";
@@ -111,7 +112,8 @@ const fetchEligibleTransactions = async (accountId: string) => {
     }
 };
 
-const handleAccountChange = (accountId: string) => {
+const handleAccountChange = (value: AcceptableValue) => {
+    const accountId = String(value);
     selectedAccountId.value = accountId;
     fetchEligibleTransactions(accountId);
 };

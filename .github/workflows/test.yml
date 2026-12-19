@@ -1,0 +1,66 @@
+name: Test
+
+on:
+    workflow_call:
+
+jobs:
+    test-server:
+        name: Test server
+        timeout-minutes: 15
+        runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:18-alpine
+                env:
+                    POSTGRES_USER: postgres
+                    POSTGRES_PASSWORD: postgres
+                    POSTGRES_DB: flowy_test
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flowy_test
+            APP_SECRET: supersecret
+            APP_NAME: "Flowy Server"
+            NODE_ENV: test
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v7
+
+            - name: Setup Bun and dependencies
+              uses: ./.github/actions/setup-bun-deps
+              with:
+                  filter: ./server
+
+            - name: Generate Prisma client
+              working-directory: server
+              run: bun run prisma:generate
+
+            - name: Prepare database
+              working-directory: server
+              run: |
+                  bun run prisma:deploy
+                  bun run prisma:seed
+
+            - name: Unit and e2e tests
+              working-directory: server
+              run: bun run test --coverage --coverage-reporter=text --coverage-reporter=lcov
+
+            - name: Check coverage threshold (85%+)
+              uses: tluijken/code-coverage-threshold@v1
+              with:
+                  coverage-file: server/coverage/lcov.info
+                  minimum-coverage: 85
+
+            - name: Upload coverage report
+              if: always()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: coverage-server
+                  path: server/coverage/lcov.info
+                  if-no-files-found: ignore
+                  retention-days: 14

@@ -1,0 +1,133 @@
+name: Release
+
+on:
+    workflow_call:
+        secrets:
+            RELEASE_APP_CLIENT_ID:
+                required: true
+            RELEASE_APP_PRIVATE_KEY:
+                required: true
+
+jobs:
+    release:
+        name: Semantic release
+        # Never cancel a release half-way: runs on the same branch queue up.
+        concurrency:
+            group: release-${{ github.ref }}
+            cancel-in-progress: false
+        timeout-minutes: 15
+        runs-on: ubuntu-latest
+        steps:
+            # A GitHub App token (not GITHUB_TOKEN) so the pushed tag triggers docker-publish, and so the
+            # release commit can bypass the branch protections of main and next.
+            - name: Generate GitHub App token
+              id: app-token
+              uses: actions/create-github-app-token@v3
+              with:
+                  client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+                  private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+            # "<user id>+<slug>[bot]@users.noreply.github.com" links the release commits to the App's bot account.
+            - name: Resolve the bot identity
+              id: bot
+              env:
+                  GH_TOKEN: ${{ steps.app-token.outputs.token }}
+                  APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+              run: |
+                  user_id=$(gh api "users/${APP_SLUG}%5Bbot%5D" --jq .id)
+                  echo "name=${APP_SLUG}[bot]" >> "$GITHUB_OUTPUT"
+                  echo "email=${user_id}+${APP_SLUG}[bot]@users.noreply.github.com" >> "$GITHUB_OUTPUT"
+
+            - name: Checkout repository
+              uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+                  token: ${{ steps.app-token.outputs.token }}
+
+            # semantic-release requires Node >= 26.13; check-latest skips an older 26.x in the runner tool cache.
+            - name: Setup Node
+              uses: actions/setup-node@v7
+              with:
+                  node-version: 26
+                  check-latest: true
+
+            - name: Setup Bun and dependencies
+              uses: ./.github/actions/setup-bun-deps
+              with:
+                  filter: ./
+
+            # main: draft GitHub release (edit the notes, then publish it); next: published beta pre-release.
+            # Both push the version commit and the vX.Y.Z tag, which triggers docker-publish.
+            - name: Semantic Release
+              env:
+                  GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+                  GIT_AUTHOR_NAME: ${{ steps.bot.outputs.name }}
+                  GIT_AUTHOR_EMAIL: ${{ steps.bot.outputs.email }}
+                  GIT_COMMITTER_NAME: ${{ steps.bot.outputs.name }}
+                  GIT_COMMITTER_EMAIL: ${{ steps.bot.outputs.email }}
+              run: bunx semantic-release
+
+            # next must contain main before its next beta, otherwise the stable tag is not in its history.
+            # Fast-forward when next has nothing of its own (the bot push is not re-checked: same code as
+            # main); otherwise open a back-merge pull request from sync/next, never rebase the shared branch.
+            # sync/next is a branch of its own so that resolving conflicts in the web UI commits there, not
+            # on main.
+            - name: Sync next with main
+              if: github.ref == 'refs/heads/main'
+              uses: actions/github-script@v9
+              with:
+                  github-token: ${{ steps.app-token.outputs.token }}
+                  script: |
+                      const { owner, repo } = context.repo;
+                      const { data: mainRef } = await github.rest.git.getRef({ owner, repo, ref: "heads/main" });
+                      const mainSha = mainRef.object.sha;
+
+                      try {
+                          await github.rest.git.updateRef({ owner, repo, ref: "heads/next", sha: mainSha, force: false });
+                          core.notice(`next fast-forwarded to main (${mainSha.slice(0, 7)}).`);
+                          return;
+                      } catch (error) {
+                          if (error.status !== 422) throw error;
+                      }
+
+                      const branch = "sync/next";
+                      try {
+                          await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${branch}`, sha: mainSha });
+                      } catch (error) {
+                          if (error.status !== 422) throw error;
+                          // Left over from a previous sync, possibly with a conflict resolution: merge main into it.
+                          try {
+                              await github.rest.repos.merge({ owner, repo, base: branch, head: mainSha });
+                          } catch (mergeError) {
+                              if (mergeError.status !== 409) throw mergeError;
+                              core.warning(`main does not merge cleanly into ${branch}: merge it by hand.`);
+                          }
+                      }
+
+                      const { data: open } = await github.rest.pulls.list({
+                          owner,
+                          repo,
+                          head: `${owner}:${branch}`,
+                          base: "next",
+                          state: "open",
+                      });
+                      if (open.length > 0) {
+                          core.notice(`Back-merge pull request already open: ${open[0].html_url}`);
+                          return;
+                      }
+                      const { data: pull } = await github.rest.pulls.create({
+                          owner,
+                          repo,
+                          head: branch,
+                          base: "next",
+                          title: "chore(release): merge main back into next",
+                          body: [
+                              "main has commits that next lacks (a fix merged or pushed on main): next could not be",
+                              "fast-forwarded.",
+                              "",
+                              "- Merge with **Create a merge commit**, never squash or rebase.",
+                              "- On a conflict in the `package.json` versions, keep the version of `next`.",
+                          ].join("\n"),
+                      });
+                      core.notice(`Back-merge pull request opened: ${pull.html_url}`);

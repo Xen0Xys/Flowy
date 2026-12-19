@@ -1,0 +1,44 @@
+name: Docker
+
+# Builds both images the way publish-docker does (without pushing), then boots them together.
+# A broken Dockerfile, .dockerignore, migration or SSR wiring fails here, not on the release tag.
+on:
+    workflow_call:
+
+jobs:
+    docker:
+        name: Docker build & smoke test
+        timeout-minutes: 30
+        runs-on: ubuntu-latest
+        env:
+            SERVER_IMAGE: flowy-server:ci-${{ github.run_id }}
+            WEB_IMAGE: flowy-web:ci-${{ github.run_id }}
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v7
+
+            - name: Read Bun version
+              id: bun
+              run: echo "version=$(tr -d '[:space:]' < .bun-version)" >> "$GITHUB_OUTPUT"
+
+            # Default Docker builder (no setup-buildx): the images land straight in the local image store.
+            - name: Build server image
+              uses: docker/build-push-action@v7
+              with:
+                  context: .
+                  file: ./server/Dockerfile
+                  load: true
+                  tags: ${{ env.SERVER_IMAGE }}
+                  build-args: BUN_VERSION=${{ steps.bun.outputs.version }}
+
+            - name: Build web image
+              uses: docker/build-push-action@v7
+              with:
+                  context: .
+                  file: ./web/Dockerfile
+                  load: true
+                  tags: ${{ env.WEB_IMAGE }}
+                  build-args: BUN_VERSION=${{ steps.bun.outputs.version }}
+
+            - name: Smoke test
+              run: sh scripts/docker-smoke.sh

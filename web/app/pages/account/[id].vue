@@ -77,9 +77,11 @@ const mutedFgVar = useCssVar("--muted-foreground");
 const chartColor = computed(() => {
     const series = evolutionSeries.value;
     const fallback = mutedFgVar.value?.trim() || "oklch(0.5 0.02 250)";
-    if (!series || series.length === 0) return fallback;
-    const startValue = series[0].balance;
-    const endValue = series[series.length - 1].balance;
+    const first = series?.[0];
+    const last = series?.at(-1);
+    if (!first || !last) return fallback;
+    const startValue = first.balance;
+    const endValue = last.balance;
 
     if (endValue > startValue) return successVar.value?.trim() || fallback;
     if (endValue < startValue) return destructiveVar.value?.trim() || fallback;
@@ -471,7 +473,7 @@ const graphHeightClass = computed(() =>
                                                 :numTicks="isMobile ? 3 : undefined"
                                                 :tickFormat="
                                                     (d: number) =>
-                                                        new Date(d).toLocaleDateString(locale.value || 'en-US', {
+                                                        new Date(d).toLocaleDateString(locale || 'en-US', {
                                                             month: 'short',
                                                             day: 'numeric',
                                                         })
@@ -488,7 +490,7 @@ const graphHeightClass = computed(() =>
                                                     (d: any) => `
                                             <div class='flex flex-col gap-1 rounded-lg border bg-background p-2 shadow-sm'>
                                                 <span class='text-[0.70rem] uppercase text-muted-foreground'>
-                                                    ${new Date(d.date).toLocaleDateString(locale.value || 'en-US', {year: 'numeric', month: 'long', day: 'numeric'})}
+                                                    ${new Date(d.date).toLocaleDateString(locale || 'en-US', {year: 'numeric', month: 'long', day: 'numeric'})}
                                                 </span>
                                                 <span class='font-bold text-muted-foreground'>
                                                     ${formatCurrency(d.balance)}

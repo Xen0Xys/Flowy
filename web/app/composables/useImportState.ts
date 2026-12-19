@@ -41,7 +41,8 @@ type StoredImportState = {
 
 function normalizeStoredState(stored: StoredImportState): StoredImportState {
     const storedDateFormat = stored.state.mapping?.dateFormat;
-    const normalizedDateFormat = storedDateFormat && storedDateFormat !== "auto" ? storedDateFormat : null;
+    // Older saved imports may still hold the removed "auto" format.
+    const normalizedDateFormat = storedDateFormat && (storedDateFormat as string) !== "auto" ? storedDateFormat : null;
 
     return {
         ...stored,

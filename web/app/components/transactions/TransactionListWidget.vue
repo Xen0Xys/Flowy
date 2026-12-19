@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import {computed, onMounted, ref, watch} from "vue";
+import {computed, onMounted, ref, watch, type Ref} from "vue";
 import {useIntersectionObserver, watchDebounced} from "@vueuse/core";
 import {CalendarDate} from "@internationalized/date";
 import type {SortingState} from "@tanstack/vue-table";
@@ -73,7 +73,7 @@ const filters = ref<TransactionFilters>({
     merchantId: "all",
     rebalance: "all",
     dateRange: {start: undefined, end: undefined},
-});
+}) as Ref<TransactionFilters>;
 
 const sorting = ref<SortingState>([{id: DEFAULT_SORT_ID, desc: DEFAULT_SORT_DESC}]);
 

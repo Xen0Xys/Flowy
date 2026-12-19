@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import type {AcceptableValue} from "reka-ui";
 import {computed, onMounted, ref} from "vue";
 import {useI18n} from "vue-i18n";
 import {useAuthStore} from "~/stores/auth.store";
@@ -121,7 +122,7 @@ async function onRegistrationChange(value: boolean) {
     }
 }
 
-function requestOwnerChange(value: string | number | boolean | Array<string | number | boolean>) {
+function requestOwnerChange(value: AcceptableValue) {
     const next = String(value);
     if (!next || next === ownerId.value) return;
     pendingOwnerId.value = next;
