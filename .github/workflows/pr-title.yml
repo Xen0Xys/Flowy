@@ -1,0 +1,34 @@
+name: PR Title
+
+# Standalone (not called from ci.yml) so that editing the title re-runs only this check.
+on:
+    pull_request:
+        types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: pr-title-${{ github.event.pull_request.number }}
+    cancel-in-progress: true
+
+jobs:
+    pr-title:
+        name: Pull request title
+        if: ${{ !github.event.pull_request.draft }}
+        timeout-minutes: 5
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v7
+
+            - name: Setup Bun and dependencies
+              uses: ./.github/actions/setup-bun-deps
+              with:
+                  filter: ./
+
+            - name: Validate the title
+              env:
+                  # Through env, never interpolated into the script: the title is user input.
+                  PR_TITLE: ${{ github.event.pull_request.title }}
+              run: printf '%s\n' "$PR_TITLE" | bunx --bun commitlint --verbose
