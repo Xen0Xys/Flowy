@@ -47,7 +47,7 @@ const isLogin = computed(() => route.path.startsWith("/auth/login"));
                             class="absolute inset-0 bg-gradient-to-t from-black/30 via-transparent to-transparent"></div>
                     </div>
                     <Transition mode="out-in" name="fade">
-                        <div :key="isLogin" class="relative z-10 flex flex-col justify-end p-10 text-white">
+                        <div :key="String(isLogin)" class="relative z-10 flex flex-col justify-end p-10 text-white">
                             <div
                                 class="mb-3 inline-flex w-fit items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-medium tracking-wide backdrop-blur">
                                 <span class="size-1.5 rounded-full bg-white"></span>

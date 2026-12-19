@@ -88,9 +88,11 @@ const mutedFgVar = useCssVar("--muted-foreground");
 const chartColor = computed(() => {
     const series = globalEvolutionSeries.value;
     const fallback = mutedFgVar.value?.trim() || "oklch(0.5 0.02 250)";
-    if (!series || series.length === 0) return fallback;
-    const startValue = series[0].balance;
-    const endValue = series[series.length - 1].balance;
+    const first = series?.[0];
+    const last = series?.at(-1);
+    if (!first || !last) return fallback;
+    const startValue = first.balance;
+    const endValue = last.balance;
 
     if (endValue > startValue) return successVar.value?.trim() || fallback;
     if (endValue < startValue) return destructiveVar.value?.trim() || fallback;

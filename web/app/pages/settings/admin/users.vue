@@ -16,7 +16,7 @@ import {
     type SortingState,
     tableFeatures,
     useTable,
-    type VisibilityState,
+    type ColumnVisibilityState,
 } from "@tanstack/vue-table";
 import {Copy, Eye, EyeOff, KeyRound, MoreHorizontal, RefreshCw, ShieldOff, Trash2} from "@lucide/vue";
 import {toast} from "vue-sonner";
@@ -80,7 +80,7 @@ const resetMfaDialogUser = ref<AdminUser | null>(null);
 
 const globalFilter = ref("");
 const sorting = ref<SortingState>([]);
-const columnVisibility = ref<VisibilityState>({id: false});
+const columnVisibility = ref<ColumnVisibilityState>({id: false});
 
 const detailsState = ref<DetailsState | null>(null);
 const loadingDetails = ref(false);
@@ -114,7 +114,7 @@ function getUserRoleVariant(user: AdminUser): "default" | "secondary" | "outline
     return "outline";
 }
 
-const columns = computed<ColumnDef<AdminUser>[]>(() => [
+const columns = computed<ColumnDef<typeof features, AdminUser>[]>(() => [
     {
         accessorKey: "username",
         header: t("auth.common.username"),

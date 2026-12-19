@@ -36,11 +36,11 @@ const securityHeaders = {
             "upgrade-insecure-requests": true,
         },
 
-        crossOriginEmbedderPolicy: false,
-        crossOriginOpenerPolicy: "same-origin",
-        crossOriginResourcePolicy: false,
+        crossOriginEmbedderPolicy: false as const,
+        crossOriginOpenerPolicy: "same-origin" as const,
+        crossOriginResourcePolicy: false as const,
 
-        referrerPolicy: "strict-origin-when-cross-origin",
+        referrerPolicy: "strict-origin-when-cross-origin" as const,
     },
 };
 
