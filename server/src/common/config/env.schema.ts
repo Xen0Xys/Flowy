@@ -8,6 +8,8 @@ export const envSchema = Joi.object({
     PORT: Joi.number().port().default(4000),
     HOST: Joi.string().default("0.0.0.0"),
     PREFIX: Joi.string().allow("").default(""),
+    // Trust X-Forwarded-* headers (client IP, protocol); set to true behind a reverse proxy only.
+    TRUST_PROXY: Joi.boolean().default(false),
     // Comma-separated list of browser origins allowed by CORS and by the CSRF check.
     CORS_ORIGINS: Joi.string().default("http://localhost:3000"),
     // Rate limiting (global AppThrottlerGuard)

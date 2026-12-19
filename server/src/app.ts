@@ -12,8 +12,9 @@ import {isDevLike} from "./common/helper/app-info";
 async function bootstrap(): Promise<void> {
     const app = await NestFactory.create<NestFastifyApplication>(
         AppModule,
-        new FastifyAdapter({exposeHeadRoutes: true}),
-
+        // Read before ConfigModule boots; validated by env.schema.ts. Only enable it behind a reverse
+        // proxy: otherwise clients could spoof X-Forwarded-For and dodge the per-IP throttler.
+        new FastifyAdapter({exposeHeadRoutes: true, trustProxy: process.env.TRUST_PROXY?.toLowerCase() === "true"}),
     );
     configureApp(app);
 
