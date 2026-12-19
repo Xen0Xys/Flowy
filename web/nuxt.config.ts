@@ -76,7 +76,6 @@ export default defineNuxtConfig({
                 "clsx",
                 "d3-shape",
                 "dompurify",
-                "lucide-vue-next",
                 "reka-ui",
                 "reka-ui/date",
                 "tailwind-merge",
