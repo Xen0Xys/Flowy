@@ -5,11 +5,11 @@
 3. CONTACT — If automation cannot proceed (missing secret, failing env), leave a clear TODO in your summary.
 4. LICENSE — This project ships under AGPL-3.0; keep third-party code compliant.
 5. CURSOR / COPILOT RULES — None detected (.cursor/ and .github/copilot-instructions.md absent); keep this section updated if that changes.
-6. TOOLCHAIN DEFAULTS — Use Bun 1.4.x and Node 20+; prefer Bun for scripts already defined with `bun`.
+6. TOOLCHAIN DEFAULTS — Use the Bun version pinned in `.bun-version` (also passed as `BUN_VERSION` to the Docker builds) and Node 24+ (only `nuxt typecheck` needs it); prefer Bun for scripts already defined with `bun`.
 7. PACKAGE MANAGERS — Do not mix npm/pnpm/yarn within the same workspace; `bun install` at repo root installs everything.
 8. MONOREPO LAYOUT — `web/` hosts the Nuxt frontend, `server/` contains the Nest backend, and shared configs live at root.
-9. WORKSPACES — The root `package.json` defines workspaces as `./*`; so `bun install` at root triggers hoisted installs for both subprojects.
-10. ENV FILES — Never commit .env artifacts; Prisma + Nest rely on `DATABASE_URL`, `APP_SECRET`, `APP_NAME`, and optionally `PREFIX`.
+9. WORKSPACES — The root `package.json` defines the `server` and `web` workspaces and `bunfig.toml` sets the hoisted linker; `bun install` at root installs both, `bun install --filter ./server` only one (Docker, CI).
+10. ENV FILES — Never commit .env artifacts; Prisma + Nest rely on `DATABASE_URL`, `APP_SECRET`, `APP_NAME`, and optionally `PREFIX`, `PORT`, `HOST`, `TRUST_PROXY`, `THROTTLE_TTL_MS`, `THROTTLE_LIMIT`. Every variable is validated at boot by `server/src/common/config/env.schema.ts`: add new ones there and to `server/.env.example`.
 11. GIT HYGIENE — Keep commits focused per task; do not amend someone else’s commits.
 12. SECRET MATERIAL — Prisma migrations may expose private schema; double-check before sharing logs.
 13. ISSUE REPRODUCTION — Capture reproduction instructions in final summaries when triaging bugs.
@@ -21,9 +21,9 @@
 16. ROOT INSTALL — `bun install` (runs workspace-aware install for frontend and backend).
 17. ROOT LINT CHECK — `bun run lint` (executes `oxlint .` followed by `oxfmt --check .`).
 18. ROOT LINT FIX — `bun run lint:fix` (runs `oxlint --fix .` then `oxfmt --write .`).
-19. ROOT TEST SUITE — `bun test` (Bun’s built-in test runner; respects `bunfig.toml` if present).
-20. SINGLE TEST FILE — `bun test path/to/file.test.ts` (replace with the relative file you want to isolate).
-21. WATCHING TESTS — `bun test --watch path/to/file.test.ts` will re-run on file changes.
+19. ROOT TEST SUITE — `bun run test` (backend unit + e2e suite, preloads `server/tests/setup.ts`). Point `DATABASE_URL` at a throwaway database: the tests wipe tables.
+20. SINGLE TEST FILE — From `server/`: `bun test --preload ./tests/setup.ts tests/<file>.test.ts`. E2E tests build the app with `createTestApp()` (`tests/test-utils.ts`), which applies the production `configureApp()`.
+21. WATCHING TESTS — `bun test --watch --preload ./tests/setup.ts tests/<file>.test.ts` (from `server/`) re-runs on file changes.
 22. FRONTEND DEV — From `web/`: `bun run dev` for Nuxt dev server (Vite under the hood).
 23. FRONTEND BUILD — `bun run build` (emits `.output/` for deployment) but do not run it by default after frontend changes.
 24. FRONTEND PREVIEW — `bun run preview` to serve the production build locally.
@@ -31,15 +31,15 @@
 26. FRONTEND PREPARE — `bun run postinstall` triggers `nuxt prepare` (already executed automatically; rerun if modules change).
 27. BACKEND DEV — From `server/`: `bun run dev` (Fastify host with hot reload).
 28. BACKEND BUILD — `bun run build` (invokes `bun build.ts`, output in `dist/`).
-29. BACKEND START DEV — `bun run start` (alias for Nest fastify start; ensure `DATABASE_URL` exists).
-30. BACKEND START PROD — `bun run start:prod` (executes compiled `dist/app`).
+29. TYPECHECK — `bun run typecheck` at root (scripts, server `tsc --noEmit`, web `nuxt typecheck` on Node). Run `bun run prisma:generate` in `server/` first.
+30. BACKEND START PROD — `bun run start:prod` (runs `prisma migrate deploy`, the idempotent seed, then `dist/app.js`; this is the Docker command).
 31. PRISMA GENERATE — `bunx prisma generate` inside `server/` to refresh the client after schema edits.
 32. PRISMA MIGRATE DEV — `bunx prisma migrate dev --name <label>` while pointing to a local Postgres database.
 33. PRISMA MIGRATE DEPLOY — `bunx prisma migrate deploy` (used automatically by Docker entrypoint before seeding).
 34. PRISMA STUDIO — `bunx prisma studio` for manual DB inspection (only when safe).
 35. DATABASE SEED — `bunx prisma db seed` runs `server/prisma/seed.ts`.
-36. DOCKER FRONTEND — `docker build -f web/Dockerfile -t flowy-nuxt web`.
-37. DOCKER BACKEND — `docker build -f server/Dockerfile -t flowy-nest server` (needs `DATABASE_URL` build-arg value).
+36. DOCKER FRONTEND — `docker build -f web/Dockerfile -t flowy-web .` (repository root as context: shared `bun.lock`).
+37. DOCKER BACKEND — `docker build -f server/Dockerfile -t flowy-server .`; `sh scripts/docker-smoke.sh` then boots both images together (CI `docker` job).
 38. LOGGING — Backend logs with Nest's Logger plus custom Prisma query timing; keep log noise low in commits.
 
 ## REPOSITORY STRUCTURE
@@ -91,7 +91,7 @@
 
 ## BACKEND (NEST FASTIFY)
 
-66. ENTRY — `server/src/app.ts` bootstraps the Fastify adapter plus Swagger. Keep modifications localized via helper functions.
+66. ENTRY — `server/src/app.ts` bootstraps the Fastify adapter; `server/src/app.setup.ts` (`configureApp`) holds CORS, CSRF, headers, pipes and Swagger (development/test only), shared with the e2e tests.
 67. GLOBAL PIPES — `CustomValidationPipe` already registered; reuse for DTO validation across modules.
 68. NEST MODULES — Each domain module belongs under `server/src/modules/<domain>` with `module`, `controller`, `service`, `dto`, `entity` folders.
 69. DEPENDENCY INJECTION — Always register providers in the module decorator and inject via constructor parameters.
@@ -101,11 +101,11 @@
 73. SERVICES — Keep services side-effect free beyond DB operations; use `PrismaService.withTx()` when participating in transactions.
 74. PRISMA SERVICE — Query logging is automatic; avoid noisy loops around Prisma operations to keep logs readable.
 75. ERROR STRATEGY — Translate invariants into `BadRequestException`, `ConflictException`, etc. Never leak raw database errors to clients.
-76. THROTTLING — Respect `ThrottlerModule` configuration (60 requests/min). For higher-volume endpoints, override via `@SkipThrottle()` or custom options.
+76. THROTTLING — Respect `ThrottlerModule` configuration (`THROTTLE_LIMIT` requests per `THROTTLE_TTL_MS`, 60/min by default; skipped when `NODE_ENV=test`). Client IPs come from `X-Forwarded-For` only with `TRUST_PROXY=true`. For higher-volume endpoints, override via `@SkipThrottle()` or custom options.
 77. SCHEDULING — `ScheduleModule` is available for cronjobs; prefer `@Cron` decorators inside dedicated services rather than controllers.
 78. AUTH — JWT module is globally configured; keep tokens signed with HS512 per `AppModule` to remain compatible.
-79. CORS — Already set to `*`; if constraints change, update `loadServer` and document the new policy here.
-80. FASTIFY PLUGINS — Register new plugins near `loadServer` with proper configuration; avoid Express-only middleware.
+79. CORS — Restricted to `CORS_ORIGINS` (exact origins, also the CSRF trusted origins); configured in `configureApp`.
+80. FASTIFY PLUGINS — Register new plugins in `configureApp` with proper configuration; avoid Express-only middleware.
 
 ## DATABASE & PRISMA
 
@@ -154,7 +154,7 @@
 
 ## ERROR REPORTING & OBSERVABILITY
 
-111. HEALTH CHECK — Expose `/version` (already implemented). Extend with `/healthz` if infra requires.
+111. HEALTH CHECK — `/health` (liveness, Docker healthcheck), `/health/ready` (database check) and `/version` are implemented; keep them unauthenticated and unthrottled.
 112. RATE LIMITS — Respect configured throttler; for open endpoints consider stronger limits or captcha.
 113. AUDIT — Log successful admin actions (user creation, config changes) at INFO level.
 
@@ -163,7 +163,7 @@
 116. CHECKLIST — Run lint + relevant tests locally before requesting review.
 117. DIFF SIZE — Keep PRs scoped; large rewrites need RFC-style context.
 118. REVIEW NOTES — Reference this AGENTS guide when justifying choices.
-119. CI FRIENDLINESS — Assume CI executes `bun install`, `bun run lint`, and targeted test/build jobs; keep these passing.
+119. CI FRIENDLINESS — `.github/workflows/ci.yml` runs commit-lint, lint, typecheck, i18n, server tests (85% coverage), web e2e, build and the Docker smoke test on every ready pull request and push to `main`/`next`; keep them passing.
 120. DOCUMENTATION — Update this file when process or tooling changes.
 
 ## CONTRIBUTION PROCESS
@@ -192,7 +192,7 @@
 142. When adding new frameworks/tools, add their commands + conventions to relevant sections.
 143. If Cursor/Copilot rules appear later, summarize and link them in Section 5.
 144. Every agent should skim this file before running destructive commands.
-145. Prefer descriptive branch names (`feature/user-onboarding`).
+145. Prefer descriptive branch names (`feature/user-onboarding`). Branch off `next` and target `next`; only stable fixes target `main`.
 146. Keep this document in sync with actual scripts; stale instructions slow everyone down.
 147. Treat AGENTS.md as the single source of truth for automation guidelines.
 148. Celebrate small wins: mention completed tasks in your final assistant message.
@@ -201,8 +201,8 @@
 
 ## QUALITY & COMMITS
 
-151. FEATURE TESTING — Validate every change you ship with the most relevant checks (focused unit tests, `bun test`, manual UX walkthrough, `docker compose` smoke test, etc.) and mention those results in your summary.
+151. FEATURE TESTING — Validate every change you ship with the most relevant checks (focused unit tests, `bun run test`, `bun run typecheck`, manual UX walkthrough, `docker compose` smoke test, etc.) and mention those results in your summary.
 152. FRONTEND BUILD POLICY — Do not run `bun run build` in `web/` as a default post-change check; run it only when explicitly requested, for release prep, or when diagnosing build-specific issues.
 153. TEST REPORTING — If a required check cannot run, explain the reason, list the pending command(s), and note any manual validation performed.
 154. CONVENTIONAL COMMITS — Use Conventional Commits (https://www.conventionalcommits.org). Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`. Scope is optional but, when present, must be one of: `web`, `server`, `prisma`, `docker`, `ci`, `deps`, `docs`, `release`, `seed`, `security`, `i18n`, `auth`, `sso`, `mfa`, `users`, `admin`, `accounting`, `accounts`, `transactions`, `transfers`, `budgets`, `recurring`, `references`, `reports`, `updates`, `import`, `settings`, `onboarding`. Use `!` after the scope for breaking changes. Examples: `feat(sso): add OIDC callback`, `fix(reports): correct cash flow rounding`, `chore(deps): bump nuxt to 4.5.2`, `refactor(auth)!: replace jwt payload shape`. Existing gitmoji history stays as-is; the new convention applies to new commits only.
-155. COMMIT FORMAT — Use `type(scope)?: subject` with subject in imperative mood and 100 chars max (Angular convention). Keep each commit focused on a single concern. The local `commit-msg` hook (installed by `bun install`) and the `commit-lint` CI job both enforce this format; use `git commit --no-verify` only in emergencies.
+155. COMMIT FORMAT — Use `type(scope)?: subject` with subject in imperative mood and 100 chars max (Angular convention). Keep each commit focused on a single concern. commitlint (`.commitlintrc.json`) enforces it in the local `commit-msg` hook (installed by `bun install`), the `commit-lint` CI job and the `PR Title` check. semantic-release derives versions from these commits (betas from `next`, draft stable releases from `main`): never bump `version` by hand; use `git commit --no-verify` only in emergencies.

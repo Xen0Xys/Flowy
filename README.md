@@ -60,7 +60,7 @@ Actively developed. Currently planned:
 
 ## Tech stack
 
-- Runtime: Bun 1.4+, Node 20+
+- Runtime: Bun (version in `.bun-version`)
 - Frontend: Nuxt 4, Vue 3, Tailwind CSS 4, Pinia, shadcn-nuxt
 - Backend: NestJS 12, Fastify, Prisma, JWT
 - Database: PostgreSQL (tensorchord/vchord-postgres)
@@ -84,8 +84,8 @@ AGENTS.md                   # Full conventions (AI/automation reference)
 
 ### Prerequisites
 
-- Bun `1.4.x`
-- Node `20+`
+- Bun at the version in `.bun-version`
+- Node `24+` (only for `nuxt typecheck`: vue-tsc does not run on the Bun runtime)
 - Docker and Docker Compose v2 (for containerized workflows)
 - PostgreSQL if you run the backend without Docker
 
@@ -102,15 +102,20 @@ cp web/.env.example web/.env
 
 Backend variables (`server/.env`):
 
-| Variable         | Description                                                               |
-| ---------------- | ------------------------------------------------------------------------- |
-| `DATABASE_URL`   | PostgreSQL connection string                                              |
-| `APP_NAME`       | App name used by JWT issuer and docs                                      |
-| `APP_SECRET`     | Secret for JWT and cookies (required)                                     |
-| `NODE_ENV`       | `development`, `production` or `test`                                     |
-| `PREFIX`         | Global API prefix (optional)                                              |
-| `CORS_ORIGINS`   | Comma-separated allowed origins (optional)                                |
-| `WEBAUTHN_RP_ID` | WebAuthn Relying Party ID (optional, defaults to first CORS_ORIGINS host) |
+| Variable                            | Description                                                                                |
+| ----------------------------------- | ------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`                      | PostgreSQL connection string                                                               |
+| `APP_NAME`                          | App name used by JWT issuer and docs                                                       |
+| `APP_SECRET`                        | Secret for JWT and cookies (required)                                                      |
+| `NODE_ENV`                          | `development`, `production` (default) or `test`; Swagger is only served outside production |
+| `PORT`, `HOST`                      | HTTP listener (default `4000`, `0.0.0.0`)                                                  |
+| `PREFIX`                            | Global API prefix (optional)                                                               |
+| `CORS_ORIGINS`                      | Comma-separated allowed origins (default `http://localhost:3000`)                          |
+| `TRUST_PROXY`                       | `true` behind a reverse proxy to trust `X-Forwarded-*` (default `false`)                   |
+| `THROTTLE_TTL_MS`, `THROTTLE_LIMIT` | Global rate limit window and request count (default `60000`, `60`)                         |
+| `WEBAUTHN_RP_ID`                    | WebAuthn Relying Party ID (optional, defaults to first CORS_ORIGINS host)                  |
+
+Every variable is validated at boot by `server/src/common/config/env.schema.ts`.
 
 Frontend variables (`web/.env`):
 
@@ -134,7 +139,8 @@ Default local URLs:
 
 - Frontend: `http://localhost:3000`
 - API: `http://localhost:4000`
-- Swagger: `http://localhost:4000/api`
+- Swagger: `http://localhost:4000/api` (development and test only)
+- Health: `http://localhost:4000/health` (liveness), `/health/ready` (database check)
 
 ### Docker dev setup
 
@@ -150,6 +156,9 @@ Root:
 
 - `bun run lint` runs oxlint and oxfmt in check mode
 - `bun run lint:fix` applies auto-fixes and formatting
+- `bun run typecheck` type-checks scripts, server (`tsc`) and web (`nuxt typecheck`); run `bun run prisma:generate` in `server/` first
+- `bun run test` runs the backend test suite (needs `DATABASE_URL`)
+- `bun run build` builds every workspace
 
 Frontend (`web/`):
 
@@ -161,9 +170,11 @@ Frontend (`web/`):
 Backend (`server/`):
 
 - `bun run dev` runs the API in hot-reload mode
-- `bun run start` starts Nest via Bun
-- `bun run build` bundles the app into `dist/`
-- `bun run start:prod` runs the compiled app from `dist/app`
+- `bun run build` generates the Prisma client and bundles the app into `dist/`
+- `bun run start:prod` applies migrations, seeds, then runs the compiled app from `dist/app.js`
+- `bun run test` runs the unit and e2e tests against `DATABASE_URL`
+- `bun run typecheck` runs `tsc --noEmit`
+- `bun run prisma:generate`, `prisma:migrate`, `prisma:deploy`, `prisma:seed` wrap the Prisma CLI
 
 ### Database and seeding
 
@@ -174,7 +185,7 @@ bunx prisma migrate dev --name <migration_name>
 bunx prisma db seed
 ```
 
-The backend Docker image runs `prisma migrate deploy` then `prisma db seed` at startup. Seed data includes the default instance configuration, plus development fixtures when `NODE_ENV=development`.
+Both Docker images build from the repository root (shared `bun.lock`), e.g. `docker build -f server/Dockerfile .`. The backend image runs `prisma migrate deploy` then `prisma db seed` at startup. Seed data includes the default instance configuration, plus development fixtures when `NODE_ENV=development`.
 
 ## Contributing
 

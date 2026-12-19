@@ -21,9 +21,11 @@
 ## Checklist
 
 - [ ] `bun run lint` passes
+- [ ] `bun run typecheck` passes
 - [ ] Tests added or updated when behavior changes
-- [ ] `bun test` passes locally
+- [ ] `bun run test` passes locally
 - [ ] Prisma schema changes include a migration
+- [ ] New environment variables are validated (`env.schema.ts`) and documented (`.env.example`)
 - [ ] Documentation updated (README, DEPLOYMENT, CONTRIBUTING) if needed
 - [ ] No `console.log` left in committed code
 - [ ] Commit messages follow Conventional Commits (`type(scope)?: subject`)
