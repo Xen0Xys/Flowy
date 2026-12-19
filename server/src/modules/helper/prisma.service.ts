@@ -1,46 +1,45 @@
-import {Injectable, Logger, OnModuleInit} from "@nestjs/common";
-import {PrismaClient} from "../../../prisma/generated/client";
-import {DefaultArgs} from "@prisma/client/runtime/client";
+import {Injectable, Logger} from "@nestjs/common";
+import type {OnModuleDestroy, OnModuleInit} from "@nestjs/common";
+import {ConfigService} from "@nestjs/config";
 import {PrismaPg} from "@prisma/adapter-pg";
+import {PrismaClient} from "../../../prisma/generated/client";
 
-export type TxClient = Omit<
-    PrismaClient<any, never, DefaultArgs>,
-    "$connect" | "$disconnect" | "$on" | "$transaction" | "$use" | "$extends"
->;
+/** Client accepted by services that can run inside or outside an interactive transaction. */
+export type TxClient = Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends">;
 
 @Injectable()
-export class PrismaService extends PrismaClient implements OnModuleInit {
+export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
     static readonly logger: Logger = new Logger(PrismaService.name);
 
-    constructor() {
-        const adapter: PrismaPg = new PrismaPg({
-            connectionString: process.env.DATABASE_URL,
-        });
-        super({adapter});
+    constructor(configService: ConfigService) {
+        super({adapter: new PrismaPg({connectionString: configService.getOrThrow<string>("DATABASE_URL")})});
+
+        // Returning the extended client from the constructor makes Nest inject it in place of `this`.
         return this.$extends({
             query: {
-                async $allOperations({operation, model, args, query}): Promise<any> {
-                    const startTime: number = Date.now();
-                    const result: any = await query(args);
-                    const duration: number = Date.now() - startTime;
-                    const requestCount: number = args.length || 1;
-                    const resultCount: number = !result ? 0 : result.length || 1;
-                    PrismaService.logger.log(`${model} ${operation} ${duration}ms ${requestCount} ${resultCount}`);
+                async $allOperations({operation, model, args, query}) {
+                    const start = performance.now();
+                    const result = await query(args);
+                    const durationMs = performance.now() - start;
+                    PrismaService.logger.debug(`${model ?? "raw"} ${operation} ${durationMs.toFixed(1)}ms`);
                     return result;
                 },
             },
-        }) as PrismaService;
+        }) as unknown as PrismaService;
     }
 
-    async onModuleInit() {
-        await this.$connect();
+    async onModuleInit(): Promise<void> {
+        // With a driver adapter `$connect()` does not open a connection: query once to fail fast.
+        await this.$queryRaw`SELECT 1`;
+        PrismaService.logger.log("Database connected");
     }
 
-    async onModuleDestroy() {
+    async onModuleDestroy(): Promise<void> {
         await this.$disconnect();
     }
 
+    /** Return `tx` when called inside a transaction, the root client otherwise. */
     withTx(tx?: TxClient): TxClient {
-        return tx || this;
+        return tx ?? this;
     }
 }
