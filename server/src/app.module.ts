@@ -21,30 +21,14 @@ import {PrismaExceptionFilter} from "./common/filters/prisma-exception.filter";
 import {ThrottlerModule} from "@nestjs/throttler";
 import {ScheduleModule} from "@nestjs/schedule";
 import {AppController} from "./app.controller";
+import {envSchema} from "./common/config/env.schema";
 import {JwtModule} from "@nestjs/jwt";
-import Joi from "joi";
 
 @Module({
     imports: [
         ConfigModule.forRoot({
             isGlobal: true,
-            validationSchema: Joi.object({
-                APP_SECRET: Joi.string().required(),
-                APP_NAME: Joi.string().required(),
-                DATABASE_URL: Joi.string().uri().required(),
-                NODE_ENV: Joi.string().valid("development", "production", "test").default("production"),
-                WEBAUTHN_RP_ID: Joi.string().when("NODE_ENV", {
-                    is: "production",
-                    then: Joi.required(),
-                    otherwise: Joi.optional(),
-                }),
-                WEBAUTHN_RP_NAME: Joi.string().optional().allow(""),
-                WEBAUTHN_ORIGINS: Joi.string().optional().allow(""),
-                FRONTEND_URL: Joi.string()
-                    .uri({scheme: ["http", "https"]})
-                    .optional()
-                    .allow(""),
-            }).unknown(true),
+            validationSchema: envSchema,
         }),
         JwtModule.registerAsync({
             global: true,
@@ -63,12 +47,15 @@ import Joi from "joi";
             }),
         }),
         ScheduleModule.forRoot(),
-        ThrottlerModule.forRoot([
-            {
-                ttl: 60000,
-                limit: 60,
-            },
-        ]),
+        ThrottlerModule.forRootAsync({
+            inject: [ConfigService],
+            useFactory: (config: ConfigService) => [
+                {
+                    ttl: config.getOrThrow<number>("THROTTLE_TTL_MS"),
+                    limit: config.getOrThrow<number>("THROTTLE_LIMIT"),
+                },
+            ],
+        }),
         HelperModule,
         UserModule,
         AuthModule,
