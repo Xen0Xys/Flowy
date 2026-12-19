@@ -1,0 +1,58 @@
+name: CI
+
+on:
+    pull_request:
+        types: [opened, synchronize, reopened, ready_for_review]
+    push:
+        branches:
+            - main
+            - next
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Draft pull requests run nothing. Pushes made by a bot (the release commit, next fast-forwarded to main)
+# are not re-checked: only the release workflow pushes to main and next on its own.
+jobs:
+    # Release (next into main) and back-merge (sync/next into next) pull requests carry commits already
+    # checked when they landed: a bad one could not be fixed there without rewriting a shared branch.
+    commit-lint:
+        if: >-
+            (github.event_name == 'push' && !endsWith(github.actor, '[bot]')) ||
+            (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+            !(github.event.pull_request.head.ref == 'next' && github.event.pull_request.base.ref == 'main') &&
+            !(github.event.pull_request.head.ref == 'sync/next' && github.event.pull_request.base.ref == 'next'))
+        uses: ./.github/workflows/commit-lint.yml
+
+    lint:
+        if: (github.event_name == 'push' && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+        uses: ./.github/workflows/lint.yml
+
+    typecheck:
+        if: (github.event_name == 'push' && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+        uses: ./.github/workflows/typecheck.yml
+
+    i18n:
+        if: (github.event_name == 'push' && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+        uses: ./.github/workflows/i18n.yml
+
+    test:
+        if: (github.event_name == 'push' && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+        uses: ./.github/workflows/test.yml
+
+    web-e2e:
+        if: (github.event_name == 'push' && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+        uses: ./.github/workflows/web-e2e.yml
+
+    build:
+        if: (github.event_name == 'push' && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+        uses: ./.github/workflows/build.yml
+
+    docker:
+        if: (github.event_name == 'push' && !endsWith(github.actor, '[bot]')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+        uses: ./.github/workflows/docker.yml
+

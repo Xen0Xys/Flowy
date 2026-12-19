@@ -1,55 +1,49 @@
 name: Commit Lint
 
 on:
-    pull_request:
-
-permissions:
-    contents: read
+    workflow_call:
 
 jobs:
     commit-lint:
+        name: Commit messages
+        timeout-minutes: 5
         runs-on: ubuntu-latest
         steps:
             - name: Checkout repository
-              uses: actions/checkout@v6
+              uses: actions/checkout@v7
               with:
                   fetch-depth: 0
+                  ref: ${{ github.event.pull_request.head.sha }}
 
-            - name: Validate commit messages (Conventional Commits)
+            - name: Setup Bun and dependencies
+              uses: ./.github/actions/setup-bun-deps
+              with:
+                  filter: ./
+
+            - name: Validate the pull request commits
+              if: github.event_name == 'pull_request'
               env:
-                  BASE_REF: ${{ github.base_ref }}
+                  BASE_SHA: ${{ github.event.pull_request.base.sha }}
                   HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-              shell: bash
+              run: bunx --bun commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+
+            # Direct pushes skip the pull request check, and the GitHub web editor skips the commit-msg hook.
+            # Only the commits new to the repository are checked: those of a merged branch went through its pull
+            # request, and a force-push or a new branch leaves no usable `before`.
+            - name: Validate the pushed commits
+              if: github.event_name == 'push'
+              env:
+                  BEFORE_SHA: ${{ github.event.before }}
               run: |
-                  set -euo pipefail
-
-                  # fetch-depth: 0 already fetched every branch with its full history.
-                  BASE_SHA=$(git rev-parse "origin/${BASE_REF}")
-                  # Captured before the loop: a failure inside the process substitution
-                  # would escape `set -e` and let the job pass with zero commits checked.
-                  commits=$(git log --no-merges --format='%H %s' "${BASE_SHA}..${HEAD_SHA}")
-
-                  tmp=$(mktemp)
-                  trap 'rm -f "$tmp"' EXIT
-
-                  failed=0
-                  while IFS= read -r line; do
-                      [ -z "$line" ] && continue
-                      sha="${line%% *}"
-                      subject="${line#* }"
-                      printf '%s' "$subject" > "$tmp"
-                      if sh .githooks/commit-msg "$tmp" >/dev/null 2>&1; then
-                          echo "ok    ${sha:0:8}  $subject"
-                      else
-                          echo "FAIL  ${sha:0:8}  $subject"
-                          failed=1
-                      fi
-                  done <<< "$commits"
-
-                  if [ "$failed" -ne 0 ]; then
-                      echo ""
-                      echo "One or more commits do not follow Conventional Commits."
-                      echo "Run '.githooks/commit-msg <file>' locally to see the full error message,"
-                      echo "or see CONTRIBUTING.md for the accepted format and scopes."
-                      exit 1
+                  exclude=$(git for-each-ref --format='%(refname)' refs/remotes/origin |
+                      grep -Fvx -e "refs/remotes/origin/$GITHUB_REF_NAME" -e refs/remotes/origin/HEAD |
+                      sed 's/^/^/' || true)
+                  if git cat-file -e "$BEFORE_SHA^{commit}" 2> /dev/null; then
+                      exclude="$exclude ^$BEFORE_SHA"
                   fi
+                  status=0
+                  # shellcheck disable=SC2086 # $exclude is a list of revisions
+                  for sha in $(git rev-list --no-merges "$GITHUB_SHA" $exclude); do
+                      git log -1 --format=%B "$sha" | bunx --bun commitlint --verbose || status=1
+                  done
+                  exit "$status"
