@@ -1,4 +1,4 @@
-import {BadRequestException, Injectable, Logger} from "@nestjs/common";
+import {BadRequestException, Injectable} from "@nestjs/common";
 import {PrismaService} from "../../helper/prisma.service";
 import {UserEntity} from "../../users/user/models/entities/user.entity";
 import {AccountAccessService} from "../account/account-access.service";
@@ -28,8 +28,6 @@ const UNCATEGORIZED_ICON = "iconoir:question-mark";
 
 @Injectable()
 export class ReportService {
-    private readonly logger = new Logger(ReportService.name);
-
     constructor(
         private readonly prismaService: PrismaService,
         private readonly accountAccess: AccountAccessService,
@@ -815,10 +813,6 @@ export class ReportService {
             throw new BadRequestException("startDate must be before or equal to endDate");
         }
         return {start, end};
-    }
-
-    private buildMonthKeys(start: Date, end: Date): string[] {
-        return this.buildPeriodKeys(start, end, "month");
     }
 
     private buildPeriodKeys(start: Date, end: Date, resolution: ReportResolution): string[] {
