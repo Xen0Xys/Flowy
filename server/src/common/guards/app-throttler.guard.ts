@@ -15,7 +15,7 @@ export class AppThrottlerGuard extends ThrottlerGuard {
     // the client IP. Prevents a single account from being brute-forced from
     // rotating IPs, while still throttling anonymous flood attempts.
     protected async getTracker(req: Record<string, unknown>): Promise<string> {
-        const request = req as FastifyRequest & {user?: {id?: string}};
+        const request = req as unknown as FastifyRequest & {user?: {id?: string}};
         const userId = request.user?.id;
         if (typeof userId === "string" && userId.length > 0) return `user:${userId}`;
         return request.ip ?? "anonymous";
