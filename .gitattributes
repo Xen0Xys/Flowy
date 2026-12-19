@@ -1,3 +1,8 @@
-# Ensure shell hooks keep LF line endings on every platform so Git for Windows
-# (sh.exe) can execute them.
-.githooks/* text eol=lf
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.webp binary
+*.woff2 binary
+# Git for Windows (sh.exe) only runs the hooks with LF line endings.
+.githooks/** text eol=lf

@@ -6,38 +6,51 @@ out
 dist
 *.tgz
 
+# Nuxt
+.nuxt
+.output
+.nitro
+.data
+
+# Prisma generated client
+server/prisma/generated
+
 # code coverage
 coverage
 *.lcov
 
+# Playwright
+web/test-results
+web/playwright-report
+
 # logs
 logs
-_.log
-report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
+*.log
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 # dotenv environment variable files
 .env
-.env.development.local
-.env.test.local
-.env.production.local
-.env.local
+.env.*
+!.env.example
 
 # caches
 .eslintcache
 .cache
+.tmp
 *.tsbuildinfo
 
-# IntelliJ based IDEs
+# IDEs
 .idea
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
 
-# Finder (MacOS) folder config
+# OS
 .DS_Store
+Thumbs.db
 
-# Frontend
-web/.nuxt
-web/.output
-web/dist
-web/test-results
+# npmrc
+.npmrc
 
-# Backend
-server/prisma/generated
+# Playwright MCP
+.playwright-mcp
