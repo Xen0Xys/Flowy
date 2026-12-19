@@ -23,7 +23,7 @@ export const envSchema = Joi.object({
     WEBAUTHN_RP_ID: Joi.string().when("NODE_ENV", {
         is: "production",
         then: Joi.required(),
-        otherwise: Joi.optional(),
+        otherwise: Joi.optional().allow(""),
     }),
     WEBAUTHN_RP_NAME: Joi.string().optional().allow(""),
     WEBAUTHN_ORIGINS: Joi.string().optional().allow(""),
