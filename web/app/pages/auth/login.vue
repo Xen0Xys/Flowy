@@ -7,6 +7,7 @@ import {useAuthStore} from "@/stores/auth.store";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {isValidEmail} from "@/lib/validation";
+import {takeOAuthReturn} from "@/utils/oauth";
 import {FormControl, FormField, FormItem, FormLabel, FormMessage} from "@/components/ui/form";
 import SsoProviderButtons from "@/components/auth/SsoProviderButtons.vue";
 
@@ -53,7 +54,7 @@ async function submit() {
         if (result.mfaRequired) {
             await router.push("/auth/mfa");
         } else {
-            await router.push("/");
+            await router.push(takeOAuthReturn() ?? "/");
         }
     } catch {
         // Toast already handled by the store.

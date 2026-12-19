@@ -4,6 +4,7 @@ import {useI18n} from "vue-i18n";
 import {toast} from "vue-sonner";
 import {useRoute, useRouter} from "#app";
 import {useAuthStore} from "@/stores/auth.store";
+import {takeOAuthReturn} from "@/utils/oauth";
 import {SSO_VERIFIER_STORAGE_KEY} from "@/utils/sso";
 
 definePageMeta({
@@ -40,7 +41,7 @@ async function handleTicket(ticket: string) {
     }
     try {
         const {mfaRequired} = await authStore.exchangeSsoTicket(ticket, verifier);
-        await router.replace(mfaRequired ? "/auth/mfa" : "/");
+        await router.replace(mfaRequired ? "/auth/mfa" : (takeOAuthReturn() ?? "/"));
     } catch (err: any) {
         const status = err?.statusCode ?? err?.status ?? err?.response?.status;
         error.value = status === 401 || status === 400 ? t("sso.errors.ticketInvalid") : t("sso.errors.internal");

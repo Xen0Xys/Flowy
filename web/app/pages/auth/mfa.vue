@@ -8,6 +8,7 @@ import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {PinInput, PinInputGroup, PinInputSeparator, PinInputSlot} from "@/components/ui/pin-input";
 import {FormControl, FormField, FormItem, FormLabel, FormMessage} from "@/components/ui/form";
+import {takeOAuthReturn} from "@/utils/oauth";
 
 definePageMeta({
     layout: "auth",
@@ -66,10 +67,11 @@ async function submit() {
     loading.value = true;
     try {
         const result = await store.verifyMfa({code: currentCode.value, method: activeMethod.value});
+        const oauthReturn = takeOAuthReturn();
         if (result.mfaAutoDisabled) {
             await router.push("/settings/user/profile");
         } else {
-            await router.push("/");
+            await router.push(oauthReturn ?? "/");
         }
     } catch (err) {
         if (err instanceof MfaChallengeExpiredError) {
@@ -89,7 +91,7 @@ async function submitPasskey() {
     passkeyLoading.value = true;
     try {
         await store.verifyMfaPasskey();
-        await router.push("/");
+        await router.push(takeOAuthReturn() ?? "/");
     } catch (err) {
         if (err instanceof MfaChallengeExpiredError) {
             toast.error(t("auth.mfa.errors.challengeExpired"));

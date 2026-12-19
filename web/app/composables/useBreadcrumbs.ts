@@ -55,6 +55,8 @@ export function useBreadcrumbs() {
                 items.push({label: t("breadcrumbs.instance"), icon: "iconoir:server"});
             } else if (subSegment === "users") {
                 items.push({label: t("breadcrumbs.users"), icon: "iconoir:user-crown"});
+            } else if (subSegment === "audit") {
+                items.push({label: t("breadcrumbs.audit"), icon: "iconoir:journal"});
             }
             return items;
         }
@@ -68,6 +70,10 @@ export function useBreadcrumbs() {
                 items.push({label: t("breadcrumbs.family"), icon: "iconoir:community"});
             } else if (subSegment === "references") {
                 items.push({label: t("breadcrumbs.references"), icon: "iconoir:book"});
+            } else if (subSegment === "mcp") {
+                items.push({label: t("breadcrumbs.mcp"), icon: "iconoir:sparks"});
+            } else if (subSegment === "activity") {
+                items.push({label: t("breadcrumbs.activity"), icon: "iconoir:activity"});
             }
             return items;
         }

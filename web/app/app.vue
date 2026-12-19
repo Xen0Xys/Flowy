@@ -15,9 +15,13 @@ const pageTitle = computed(() => {
     if (path.startsWith("/auth/login")) return t("app.pageTitle.login");
     if (path.startsWith("/auth/register")) return t("app.pageTitle.register");
     if (path.startsWith("/onboarding")) return t("app.pageTitle.onboarding");
+    if (path.startsWith("/oauth/consent")) return t("app.pageTitle.oauthConsent");
     if (path.startsWith("/settings/admin/instance")) return t("app.pageTitle.instanceSettings");
     if (path.startsWith("/settings/admin/users")) return t("app.pageTitle.adminUsers");
     if (path.startsWith("/settings/admin/sso")) return t("app.pageTitle.adminSso");
+    if (path.startsWith("/settings/admin/audit")) return t("app.pageTitle.adminAudit");
+    if (path.startsWith("/settings/user/mcp")) return t("app.pageTitle.mcp");
+    if (path.startsWith("/settings/user/activity")) return t("app.pageTitle.activity");
     if (path.startsWith("/settings/user/profile")) return t("app.pageTitle.profile");
     if (path.startsWith("/settings/user/family")) return t("app.pageTitle.family");
     if (path.startsWith("/settings")) return t("app.pageTitle.settings");
