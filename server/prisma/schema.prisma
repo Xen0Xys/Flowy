@@ -11,6 +11,7 @@ enum ConfigKey {
   SELF_HOSTED
   REGISTRATION_ENABLED
   INSTANCE_OWNER
+  MCP_ENABLED
 
   @@map("config_keys")
 }
@@ -22,11 +23,185 @@ model Config {
   @@map("config")
 }
 
+enum McpLabelMode {
+  FULL
+  MASKED
+  NONE
+
+  @@map("mcp_label_modes")
+}
+
+enum McpAccountScope {
+  ALL
+  SELECTED
+
+  @@map("mcp_account_scopes")
+}
+
 model UserSettings {
-  user_id String @id @db.Uuid
-  user    Users  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  user_id           String            @id @db.Uuid
+  user              Users             @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  mcp_enabled       Boolean           @default(false)
+  mcp_label_mode    McpLabelMode      @default(MASKED)
+  mcp_write_enabled Boolean           @default(false)
+  mcp_account_scope McpAccountScope   @default(ALL)
+  mcp_accounts      UserMcpAccounts[]
 
   @@map("user_settings")
+}
+
+model UserMcpAccounts {
+  user_id    String       @db.Uuid
+  settings   UserSettings @relation(fields: [user_id], references: [user_id], onDelete: Cascade)
+  account_id String       @db.Uuid
+  account    Accounts     @relation(fields: [account_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, account_id])
+  @@index([account_id])
+  @@map("user_mcp_accounts")
+}
+
+enum OAuthClientKind {
+  DYNAMIC
+  METADATA_DOCUMENT
+
+  @@map("oauth_client_kinds")
+}
+
+model OAuthClients {
+  id                  String                       @id @default(uuid(7)) @db.Uuid
+  client_id           String                       @unique @db.VarChar(512)
+  kind                OAuthClientKind
+  name                String                       @db.VarChar(255)
+  client_uri          String?                      @db.VarChar(512)
+  logo_uri            String?                      @db.VarChar(512)
+  redirect_uris       String[]
+  metadata_fetched_at DateTime?
+  created_at          DateTime                     @default(now())
+  updated_at          DateTime                     @updatedAt
+  grants              OAuthGrants[]
+  requests            OAuthAuthorizationRequests[]
+  codes               OAuthAuthorizationCodes[]
+
+  @@index([kind, created_at])
+  @@map("oauth_clients")
+}
+
+model OAuthAuthorizationRequests {
+  id             String       @id @db.VarChar(64)
+  client_ref     String       @db.Uuid
+  client         OAuthClients @relation(fields: [client_ref], references: [id], onDelete: Cascade)
+  redirect_uri   String       @db.VarChar(2048)
+  code_challenge String       @db.VarChar(128)
+  scopes         String[]
+  state          String?      @db.VarChar(1024)
+  resource       String       @db.VarChar(512)
+  expires_at     DateTime
+  created_at     DateTime     @default(now())
+
+  @@index([expires_at])
+  @@map("oauth_authorization_requests")
+}
+
+model OAuthAuthorizationCodes {
+  id             String       @id @db.VarChar(64)
+  user_id        String       @db.Uuid
+  user           Users        @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  client_ref     String       @db.Uuid
+  client         OAuthClients @relation(fields: [client_ref], references: [id], onDelete: Cascade)
+  redirect_uri   String       @db.VarChar(2048)
+  code_challenge String       @db.VarChar(128)
+  scopes         String[]
+  resource       String       @db.VarChar(512)
+  expires_at     DateTime
+  created_at     DateTime     @default(now())
+
+  @@index([expires_at])
+  @@map("oauth_authorization_codes")
+}
+
+model OAuthGrants {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  user_id      String        @db.Uuid
+  user         Users         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  client_ref   String        @db.Uuid
+  client       OAuthClients  @relation(fields: [client_ref], references: [id], onDelete: Cascade)
+  scopes       String[]
+  last_used_at DateTime?
+  created_at   DateTime      @default(now())
+  updated_at   DateTime      @updatedAt
+  tokens       OAuthTokens[]
+
+  @@unique([user_id, client_ref])
+  @@map("oauth_grants")
+}
+
+model OAuthTokens {
+  id                 String      @id @default(uuid(7)) @db.Uuid
+  grant_id           String      @db.Uuid
+  grant              OAuthGrants @relation(fields: [grant_id], references: [id], onDelete: Cascade)
+  access_token_hash  String      @unique @db.VarChar(64)
+  access_expires_at  DateTime
+  refresh_token_hash String      @unique @db.VarChar(64)
+  refresh_expires_at DateTime
+  refreshed_at       DateTime?
+  scopes             String[]
+  resource           String      @db.VarChar(512)
+  created_at         DateTime    @default(now())
+
+  @@index([grant_id])
+  @@index([refresh_expires_at])
+  @@map("oauth_tokens")
+}
+
+enum AuditSource {
+  WEB
+  MCP
+  SYSTEM
+
+  @@map("audit_sources")
+}
+
+enum AuditOperation {
+  CREATE
+  UPDATE
+  DELETE
+  READ
+  EVENT
+
+  @@map("audit_operations")
+}
+
+/// Append-only journal. No foreign keys so entries outlive the rows they describe; `before` and
+/// `after` hold raw rows (database column names) so a change can be reverted by hand.
+model AuditLogs {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  created_at        DateTime       @default(now())
+  correlation_id    String         @db.Uuid
+  source            AuditSource
+  operation         AuditOperation
+  action            String         @db.VarChar(64)
+  actor_user_id     String?        @db.Uuid
+  actor_label       String?        @db.VarChar(320)
+  oauth_client_id   String?        @db.VarChar(512)
+  oauth_client_name String?        @db.VarChar(255)
+  entity_type       String?        @db.VarChar(64)
+  entity_id         String?        @db.VarChar(64)
+  account_id        String?        @db.Uuid
+  account_owner_id  String?        @db.Uuid
+  before            Json?
+  after             Json?
+  metadata          Json?
+  ip                String?        @db.VarChar(64)
+  user_agent        String?        @db.VarChar(512)
+
+  @@index([actor_user_id, created_at(sort: Desc)])
+  @@index([account_id, created_at(sort: Desc)])
+  @@index([account_owner_id, created_at(sort: Desc)])
+  @@index([correlation_id])
+  @@index([operation, created_at])
+  @@index([created_at(sort: Desc)])
+  @@map("audit_logs")
 }
 
 enum UserRoles {
@@ -37,32 +212,34 @@ enum UserRoles {
 }
 
 model Users {
-  id                     String                  @id @default(uuid(7)) @db.Uuid
-  username               String                  @db.VarChar(30)
-  email                  String                  @unique
+  id                     String                    @id @default(uuid(7)) @db.Uuid
+  username               String                    @db.VarChar(30)
+  email                  String                    @unique
   password               String?
-  jwt_id                 String                  @unique
-  mfa_enabled            Boolean                 @default(false)
+  jwt_id                 String                    @unique
+  mfa_enabled            Boolean                   @default(false)
   totp_secret            UserTotpSecret?
   backup_codes           MfaBackupCodes[]
   passkeys               UserPasskeys[]
   webauthn_challenges    WebAuthnChallenges[]
   mfa_challenge_tokens   MfaChallengeTokens[]
   sso_identities         UserSsoIdentities[]
-  sso_states             SsoStates[]             @relation("SsoStateLinkUser")
+  sso_states             SsoStates[]               @relation("SsoStateLinkUser")
   sso_login_tickets      SsoLoginTickets[]
   user_settings          UserSettings?
   family_role            UserRoles?
-  family_id              String?                 @db.Uuid
-  family                 Family?                 @relation(fields: [family_id], references: [id], onDelete: SetNull)
-  created_at             DateTime                @default(now())
-  updated_at             DateTime                @updatedAt
+  family_id              String?                   @db.Uuid
+  family                 Family?                   @relation(fields: [family_id], references: [id], onDelete: SetNull)
+  created_at             DateTime                  @default(now())
+  updated_at             DateTime                  @updatedAt
   accounts               Accounts[]
   merchants              UserMerchants[]
   categories             UserCategories[]
   budgets                Budgets[]
   recurring_transactions RecurringTransactions[]
-  shared_accounts        AccountShares[]         @relation("SharedAccounts")
+  shared_accounts        AccountShares[]           @relation("SharedAccounts")
+  oauth_codes            OAuthAuthorizationCodes[]
+  oauth_grants           OAuthGrants[]
 
   @@map("users")
 }
@@ -228,6 +405,7 @@ model Accounts {
   recurring_transactions RecurringTransactions[]
   shares                 AccountShares[]
   budget_links           BudgetAccounts[]
+  mcp_selections         UserMcpAccounts[]
   created_at             DateTime                @default(now())
   updated_at             DateTime                @updatedAt
 
