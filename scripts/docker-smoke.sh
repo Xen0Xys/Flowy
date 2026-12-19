@@ -41,7 +41,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-compose up -d --no-build --pull never --wait --wait-timeout 180
+# --pull missing: fetches Postgres on a fresh runner but never replaces the locally built images.
+compose up -d --no-build --pull missing --wait --wait-timeout 180
 
 check() {
     label="$1"
