@@ -2,3 +2,6 @@
 # 1 day
 minimumReleaseAge = 86400
 exact = true
+# Workspaces default to the isolated linker: the Docker images ship a flat node_modules built with
+# `--filter`, and the server resolves native modules (argon2) from it.
+linker = "hoisted"

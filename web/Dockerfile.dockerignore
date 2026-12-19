@@ -1,0 +1,24 @@
+# Build context is the repository root: only send what web/Dockerfile copies.
+**/node_modules
+**/.env
+**/.env.*
+**/.npmrc
+**/*.log
+web/.nuxt
+web/.output
+web/.data
+web/.nitro
+web/test-results
+web/playwright-report
+web/tests
+
+.git
+.github
+.githooks
+.idea
+.tmp
+.playwright-mcp
+assets
+scripts
+server/*
+!server/package.json

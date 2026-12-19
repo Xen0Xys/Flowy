@@ -1,0 +1,21 @@
+# Build context is the repository root: only send what server/Dockerfile copies.
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/.npmrc
+**/coverage
+**/*.log
+server/prisma/generated
+server/tests
+
+.git
+.github
+.githooks
+.idea
+.tmp
+.playwright-mcp
+assets
+scripts
+web/*
+!web/package.json
