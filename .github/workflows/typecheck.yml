@@ -1,0 +1,53 @@
+name: Typecheck
+
+on:
+    workflow_call:
+
+jobs:
+    typecheck:
+        name: Typecheck ${{ matrix.target }}
+        timeout-minutes: 10
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - target: scripts
+                      directory: .
+                      filter: ./
+                      command: bunx tsc --noEmit
+                    - target: server
+                      directory: server
+                      filter: ./server
+                      command: bun run typecheck
+                    - target: web
+                      directory: web
+                      filter: ./web
+                      command: bun run typecheck
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v7
+
+            # vue-tsc does not run on the Bun runtime: `nuxt typecheck` needs Node.
+            - name: Setup Node
+              if: matrix.target == 'web'
+              uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+
+            - name: Setup Bun and dependencies
+              uses: ./.github/actions/setup-bun-deps
+              with:
+                  filter: ${{ matrix.filter }}
+
+            - name: Generate Prisma client
+              if: matrix.target == 'server'
+              working-directory: server
+              env:
+                  # Required by prisma.config.ts; no connection is made.
+                  DATABASE_URL: postgresql://build:build@localhost:5432/build
+              run: bun run prisma:generate
+
+            - name: Typecheck
+              working-directory: ${{ matrix.directory }}
+              run: ${{ matrix.command }}
