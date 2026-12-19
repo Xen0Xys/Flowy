@@ -9,7 +9,7 @@
 7. PACKAGE MANAGERS — Do not mix npm/pnpm/yarn within the same workspace; `bun install` at repo root installs everything.
 8. MONOREPO LAYOUT — `web/` hosts the Nuxt frontend, `server/` contains the Nest backend, and shared configs live at root.
 9. WORKSPACES — The root `package.json` defines the `server` and `web` workspaces and `bunfig.toml` sets the hoisted linker; `bun install` at root installs both, `bun install --filter ./server` only one (Docker, CI).
-10. ENV FILES — Never commit .env artifacts; Prisma + Nest rely on `DATABASE_URL`, `APP_SECRET`, `APP_NAME`, and optionally `PREFIX`, `PORT`, `HOST`, `TRUST_PROXY`, `THROTTLE_TTL_MS`, `THROTTLE_LIMIT`. Every variable is validated at boot by `server/src/common/config/env.schema.ts`: add new ones there and to `server/.env.example`.
+10. ENV FILES — Never commit .env artifacts; Prisma + Nest rely on `DATABASE_URL`, `APP_SECRET`, `APP_NAME`, and optionally `PREFIX`, `PORT`, `HOST`, `TRUST_PROXY`, `THROTTLE_TTL_MS`, `THROTTLE_LIMIT`, `FRONTEND_URL` and `BACKEND_URL` (public URLs, required by SSO and MCP). Every variable is validated at boot by `server/src/common/config/env.schema.ts`: add new ones there and to `server/.env.example`.
 11. GIT HYGIENE — Keep commits focused per task; do not amend someone else’s commits.
 12. SECRET MATERIAL — Prisma migrations may expose private schema; double-check before sharing logs.
 13. ISSUE REPRODUCTION — Capture reproduction instructions in final summaries when triaging bugs.
@@ -49,8 +49,8 @@
 - `web/server/` — Nitro server endpoints and server-side plugins used by the frontend workspace.
 - `web/public/` and `web/i18n/` — Public static assets and locale resources.
 - `server/` — Nest Fastify workspace.
-- `server/src/modules/` — Domain modules (`accounting/`, `admin/`, `auth/`, `users/`, `helper/`).
-- `server/src/common/` — Shared backend building blocks (decorators, guards, middlewares, pipes).
+- `server/src/modules/` — Domain modules (`accounting/`, `admin/`, `audit/`, `auth/` (with `oauth/`), `mcp/`, `users/`, `helper/`).
+- `server/src/common/` — Shared backend building blocks (context, decorators, filters, guards, interceptors, middlewares, pipes).
 - `server/prisma/` — Prisma schema, generated client output, migrations, and seed scripts.
 - `server/tests/` — Backend test suite.
 - Root deployment files (`docker-compose*.yaml`, `DEPLOYMENT.md`) — Local, production, and Coolify deployment entry points.
@@ -156,7 +156,7 @@
 
 111. HEALTH CHECK — `/health` (liveness, Docker healthcheck), `/health/ready` (database check) and `/version` are implemented; keep them unauthenticated and unthrottled.
 112. RATE LIMITS — Respect configured throttler; for open endpoints consider stronger limits or captcha.
-113. AUDIT — Log successful admin actions (user creation, config changes) at INFO level.
+113. AUDIT — Log successful admin actions (user creation, config changes) at INFO level. Every data change also goes to the audit trail: call `AuditService.record(tx, entry)` with the transaction client of the change, `before`/`after` as raw Prisma rows (column names) so it can be reverted by hand; security events use `AuditService.event()`. New features exposed to AI assistants get a tool in `server/src/modules/mcp/tools/` (`ReadTool`/`WriteTool`), and transaction labels go through `McpLabelPresenter`.
 
 ## PULL REQUEST EXPECTATIONS
 
