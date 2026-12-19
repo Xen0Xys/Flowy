@@ -19,13 +19,15 @@
     },
     "server": {
       "name": "flowy-server",
-      "version": "2.0.0-beta.5",
+      "version": "2.0.0-beta.6",
       "dependencies": {
         "@fastify/static": "10.1.11",
+        "@modelcontextprotocol/server": "2.6.0",
         "@nestjs/common": "12.7.3",
         "@nestjs/config": "12.1.1",
         "@nestjs/core": "12.7.3",
         "@nestjs/jwt": "12.0.5",
+        "@nestjs/mcp": "1.0.0",
         "@nestjs/platform-fastify": "12.7.3",
         "@nestjs/schedule": "12.0.4",
         "@nestjs/swagger": "12.1.3",
@@ -45,9 +47,11 @@
         "reflect-metadata": "0.2.2",
         "rxjs": "7.8.2",
         "swagger-themes": "1.4.3",
+        "zod": "4.6.7",
       },
       "devDependencies": {
         "@faker-js/faker": "10.6.0",
+        "@modelcontextprotocol/client": "2.6.0",
         "@nestjs/cli": "12.0.15",
         "@nestjs/schematics": "12.0.17",
         "@nestjs/testing": "12.7.3",
@@ -59,7 +63,7 @@
     },
     "web": {
       "name": "flowy-web",
-      "version": "2.0.0-beta.5",
+      "version": "2.0.0-beta.6",
       "dependencies": {
         "@internationalized/date": "3.12.4",
         "@lucide/vue": "1.94.0",
@@ -629,6 +633,8 @@
     "@nestjs/jwt": ["@nestjs/jwt@12.0.5", "", { "dependencies": { "@types/jsonwebtoken": "9.0.10", "jsonwebtoken": "9.0.3" }, "peerDependencies": { "@nestjs/common": "^8.0.0 || ^9.0.0 || ^10.0.0 || ^11.0.0 || ^12.0.0" } }, "sha512-mZV4eQw7sj80sUL8A1XjkoTdjY/9oWfsHk4o0AdUzjv0i3Zh67sQpcrOdKZHyLSkmYGqUeG4VSm67kwgWOO/Rw=="],
 
     "@nestjs/mapped-types": ["@nestjs/mapped-types@12.0.1", "", { "peerDependencies": { "@nestjs/common": "^10.0.0 || ^11.0.0 || ^12.0.0", "class-transformer": "^0.4.0 || ^0.5.0", "class-validator": "^0.13.0 || ^0.14.0 || ^0.15.0", "reflect-metadata": "^0.1.12 || ^0.2.0" }, "optionalPeers": ["class-transformer", "class-validator"] }, "sha512-AHkgYt6UgJ5XBE3v4zGUUdfPD7kCGBzOa/uHfOYkkRTfojYWLRCCdAJiyWNpIFHCySJH/MR2F/z4MrMo5YheHg=="],
+
+    "@nestjs/mcp": ["@nestjs/mcp@1.0.0", "", { "peerDependencies": { "@modelcontextprotocol/client": "^2.4.0", "@modelcontextprotocol/server": "^2.4.0", "@nestjs/common": "^12.0.0", "@nestjs/core": "^12.0.0", "reflect-metadata": "^0.1.13 || ^0.2.0", "rxjs": "^7.1.0" }, "optionalPeers": ["@modelcontextprotocol/client"] }, "sha512-TseMM1qFNO3Qx4QkCk97j0VxmU4nXbEgwwwtkkbp2WmFIYe2OJNXUnpV4Af+owfW/3ixhgBNmhmZnwB7nGkzcA=="],
 
     "@nestjs/platform-fastify": ["@nestjs/platform-fastify@12.7.3", "", { "dependencies": { "@fastify/cors": "11.4.3", "@fastify/formbody": "9.0.2", "@fastify/middie": "9.4.0", "fast-querystring": "1.1.2", "fastify": "5.12.10", "find-my-way": "9.10.2", "light-my-request": "6.8.4", "path-to-regexp": "8.4.2", "tslib": "2.9.1" }, "peerDependencies": { "@fastify/multipart": "^10.1.0", "@fastify/static": "^10.1.10", "@fastify/view": "^10.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/common": "^12.0.0", "@nestjs/core": "^12.0.0", "rxjs": "^7.1.0" }, "optionalPeers": ["@fastify/multipart", "@fastify/static", "@fastify/view"] }, "sha512-c7joGQE5u+eAUfRoY1IE4t4h1vNOabj7Bf4dNPC7i4HV5IQ2jldR29LzIm8ciS5syKYq9c3opKNx6X8v+dEQ9A=="],
 
