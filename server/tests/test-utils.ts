@@ -1,8 +1,13 @@
 import {ConfigKey, PrismaClient} from "../prisma/generated/client";
+import {FastifyAdapter} from "@nestjs/platform-fastify";
+import type {NestFastifyApplication} from "@nestjs/platform-fastify";
+import {Test} from "@nestjs/testing";
 import request from "supertest";
 import {Server} from "http";
 import crypto from "crypto";
 import dotenv from "dotenv";
+import {AppModule} from "../src/app.module";
+import {configureApp} from "../src/app.setup";
 
 dotenv.config({
     path: ".env",
@@ -14,6 +19,20 @@ dotenv.config({
 });
 
 export const PASSWORD_BASE = "uP$awLKjChrA#8N5xop!";
+
+/**
+ * Boot the full `AppModule` with the same configuration as production (`configureApp`), on the
+ * database of DATABASE_URL. Call once per file in `beforeAll`, close the app in `afterAll`.
+ */
+export async function createTestApp(): Promise<{app: NestFastifyApplication; server: Server}> {
+    const moduleRef = await Test.createTestingModule({imports: [AppModule]}).compile();
+    const app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter({exposeHeadRoutes: true}));
+    configureApp(app);
+    await app.init();
+    const instance = app.getHttpAdapter().getInstance();
+    await instance.ready();
+    return {app, server: instance.server};
+}
 
 export function buildRegisterPayload(
     overrides: Partial<{

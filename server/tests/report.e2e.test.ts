@@ -2,15 +2,12 @@
 import "reflect-metadata";
 // @ts-ignore
 import {afterAll, beforeAll, beforeEach, describe, expect, test} from "bun:test";
-import {FastifyAdapter, NestFastifyApplication} from "@nestjs/platform-fastify";
+import type {NestFastifyApplication} from "@nestjs/platform-fastify";
 import {ConfigKey, PrismaClient} from "../prisma/generated/client";
-import {loadServer} from "../src/app";
-import {AppModule} from "../src/app.module";
 import {PrismaPg} from "@prisma/adapter-pg";
-import {Test} from "@nestjs/testing";
 import {Server} from "node:http";
 import request from "supertest";
-import {createCsrfAgent, ensureInstanceConfig, registerUser} from "./test-utils";
+import {createCsrfAgent, createTestApp, ensureInstanceConfig, registerUser} from "./test-utils";
 
 let app: NestFastifyApplication;
 let server: Server;
@@ -185,16 +182,7 @@ describe("ReportController (e2e)", () => {
         await prisma.$connect();
         await ensureInstanceConfig(prisma);
 
-        const moduleRef = await Test.createTestingModule({
-            imports: [AppModule],
-        }).compile();
-
-        app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter({exposeHeadRoutes: true}));
-        await loadServer(app);
-        await app.init();
-        const instance = app.getHttpAdapter().getInstance();
-        await instance.ready();
-        server = instance.server;
+        ({app, server} = await createTestApp());
     });
 
     beforeEach(async () => {

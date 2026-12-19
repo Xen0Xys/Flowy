@@ -3,18 +3,15 @@ import "reflect-metadata";
 // @ts-ignore
 import {afterAll, beforeAll, beforeEach, describe, expect, spyOn, test} from "bun:test";
 import crypto from "crypto";
-import {FastifyAdapter, NestFastifyApplication} from "@nestjs/platform-fastify";
+import type {NestFastifyApplication} from "@nestjs/platform-fastify";
 import {ConfigKey, PrismaClient} from "../prisma/generated/client";
-import {loadServer} from "../src/app";
-import {AppModule} from "../src/app.module";
 import {OAuth2ProviderService} from "../src/modules/auth/sso/providers/oauth2-provider.service";
 import type {SsoNormalizedProfile} from "../src/modules/auth/sso/providers/oidc-provider.service";
 import {SsoCleanupService} from "../src/modules/auth/sso/sso-cleanup.service";
 import {PrismaPg} from "@prisma/adapter-pg";
-import {Test} from "@nestjs/testing";
 import {Server} from "node:http";
 import request from "supertest";
-import {buildRegisterPayload, createCsrfAgent, ensureInstanceConfig} from "./test-utils";
+import {buildRegisterPayload, createCsrfAgent, createTestApp, ensureInstanceConfig} from "./test-utils";
 
 function pkcePair(): {verifier: string; challenge: string} {
     const verifier = crypto.randomBytes(32).toString("base64url");
@@ -102,13 +99,7 @@ describe("SsoController (e2e)", () => {
         await prisma.$connect();
         await ensureInstanceConfig(prisma);
 
-        const moduleRef = await Test.createTestingModule({imports: [AppModule]}).compile();
-        app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter({exposeHeadRoutes: true}));
-        await loadServer(app);
-        await app.init();
-        const instance = app.getHttpAdapter().getInstance();
-        await instance.ready();
-        server = instance.server;
+        ({app, server} = await createTestApp());
 
         // Stand-in for the IdP token + userinfo round trip.
         spyOn(app.get(OAuth2ProviderService), "exchangeCallback").mockImplementation(async () => profile);
