@@ -24,6 +24,8 @@ services:
             - APP_NAME=Flowy Server
             - APP_SECRET=${SERVICE_BASE64_128_APPSECRET}
             - PREFIX=${APP_PREFIX:-}
+            # Coolify serves the API through its reverse proxy: trust X-Forwarded-* for the client IP.
+            - TRUST_PROXY=true
             - CORS_ORIGINS=${SERVICE_URL_FLOWY_WEB}
             - FRONTEND_URL=${SERVICE_URL_FLOWY_WEB}
             - BACKEND_URL=${SERVICE_URL_FLOWY_SERVER}
