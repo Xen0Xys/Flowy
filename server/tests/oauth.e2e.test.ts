@@ -459,7 +459,12 @@ describe("OAuth authorization server (e2e)", () => {
 
         test("refuses to fetch documents from private addresses", async () => {
             const fetcher = new ClientMetadataFetcher();
-            await expect(fetcher.fetch(new URL("https://127.0.0.1/meta.json"))).rejects.toThrow();
+            for (const host of ["127.0.0.1", "169.254.169.254", "[::1]", "[::ffff:127.0.0.1]"]) {
+                // oxlint-disable-next-line no-await-in-loop
+                await expect(fetcher.fetch(new URL(`https://${host}/meta.json`))).rejects.toMatchObject({
+                    description: "client_id must not point to a non-public address",
+                });
+            }
             await expect(fetcher.fetch(new URL("http://client.example/meta.json"))).rejects.toThrow();
         });
     });

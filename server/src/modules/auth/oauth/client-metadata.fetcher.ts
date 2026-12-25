@@ -55,6 +55,11 @@ export class ClientMetadataFetcher {
         if (url.protocol !== "https:") {
             throw new OAuthException("invalid_client", "client_id must be an https URL");
         }
+        // Node skips `lookup` when the host is an IP literal.
+        const host = url.hostname.replace(/^\[|\]$/g, "");
+        if (net.isIP(host) && !isPublicAddress(host)) {
+            throw new OAuthException("invalid_client", "client_id must not point to a non-public address");
+        }
         const body = await new Promise<string>((resolve, reject) => {
             const request = https.request(
                 url,
