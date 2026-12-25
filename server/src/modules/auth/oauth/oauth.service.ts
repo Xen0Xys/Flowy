@@ -455,6 +455,6 @@ export class OAuthService {
     private parseResource(raw: string | undefined): string | null {
         const expected = this.mcpConfig.resource();
         if (raw === undefined) return expected;
-        return raw.replace(/\/+$/, "") === expected ? expected : null;
+        return raw === expected || raw === `${expected}/` ? expected : null;
     }
 }

@@ -190,6 +190,27 @@ describe("OAuth authorization server (e2e)", () => {
             expect(new URL(wrongResource.headers.location).searchParams.get("error")).toBe("invalid_target");
         });
 
+        test("tolerates a single trailing slash on the resource", async () => {
+            const clientId = await registerClient(server);
+            const {challenge} = pkcePair();
+            const authorize = async (resource: string) => {
+                const response = await request(server).get("/oauth/authorize").query({
+                    response_type: "code",
+                    client_id: clientId,
+                    redirect_uri: TEST_REDIRECT_URI,
+                    code_challenge: challenge,
+                    code_challenge_method: "S256",
+                    resource,
+                });
+                return response.headers.location;
+            };
+            const consent = `${TEST_FRONTEND_URL}/oauth/consent#request=`;
+            expect(await authorize(`${TEST_BACKEND_URL}/mcp`)).toStartWith(consent);
+            expect(await authorize(`${TEST_BACKEND_URL}/mcp/`)).toStartWith(consent);
+            const refused = new URL(await authorize(`${TEST_BACKEND_URL}/mcp//`));
+            expect(refused.searchParams.get("error")).toBe("invalid_target");
+        });
+
         test("accepts another loopback port than the registered one", async () => {
             const clientId = await registerClient(server);
             const {challenge} = pkcePair();
