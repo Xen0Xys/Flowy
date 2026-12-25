@@ -12,6 +12,7 @@
         "prisma:deploy": "bun --bun prisma migrate deploy",
         "prisma:seed": "bun --bun prisma db seed",
         "test": "bun test --preload ./tests/setup.ts tests",
+        "mcp:inspector": "mcp-inspector --web",
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
@@ -46,6 +47,7 @@
     "devDependencies": {
         "@faker-js/faker": "10.6.0",
         "@modelcontextprotocol/client": "2.6.0",
+        "@modelcontextprotocol/inspector": "2.20.0",
         "@nestjs/cli": "12.0.15",
         "@nestjs/schematics": "12.0.17",
         "@nestjs/testing": "12.7.3",

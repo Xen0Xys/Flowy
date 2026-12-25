@@ -29,7 +29,7 @@
 24. FRONTEND PREVIEW — `bun run preview` to serve the production build locally.
 25. FRONTEND GENERATE — `bun run generate` for static output; respects Nuxt route rules.
 26. FRONTEND PREPARE — `bun run postinstall` triggers `nuxt prepare` (already executed automatically; rerun if modules change).
-27. BACKEND DEV — From `server/`: `bun run dev` (Fastify host with hot reload).
+27. BACKEND DEV — From `server/`: `bun run dev` (Fastify host with hot reload); `bun run mcp:inspector` opens MCP Inspector.
 28. BACKEND BUILD — `bun run build` (invokes `bun build.ts`, output in `dist/`).
 29. TYPECHECK — `bun run typecheck` at root (scripts, server `tsc --noEmit`, web `nuxt typecheck` on Node). Run `bun run prisma:generate` in `server/` first.
 30. BACKEND START PROD — `bun run start:prod` (runs `prisma migrate deploy`, the idempotent seed, then `dist/app.js`; this is the Docker command).
