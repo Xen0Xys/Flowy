@@ -297,12 +297,6 @@ export class OAuthService {
         });
     }
 
-    /** Revokes every MCP authorization of a user, or of the whole instance without `userId`. */
-    async revokeAllGrants(userId?: string): Promise<number> {
-        const {count} = await this.prisma.oAuthGrants.deleteMany({where: userId ? {user_id: userId} : {}});
-        return count;
-    }
-
     @Cron(CronExpression.EVERY_HOUR)
     async purgeExpired(now: Date = new Date()): Promise<void> {
         await this.prisma.oAuthAuthorizationRequests.deleteMany({where: {expires_at: {lt: now}}});
