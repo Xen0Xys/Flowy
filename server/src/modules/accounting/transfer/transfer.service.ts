@@ -3,10 +3,10 @@ import {PrismaService, TxClient} from "../../helper/prisma.service";
 import {UserEntity} from "../../users/user/models/entities/user.entity";
 import {CreateTransferDto} from "./models/dto/create-transfer.dto";
 import {TransactionEntity} from "../transaction/models/entities/transaction.entity";
-import {Prisma} from "../../../../prisma/generated/client";
+import {Accounts, Prisma} from "../../../../prisma/generated/client";
 import {TransactionService} from "../transaction/transaction.service";
 import {AccountAccessService} from "../account/account-access.service";
-import {AuditEntry, AuditService, balanceAudit} from "../../audit/audit.service";
+import {AuditEntry, AuditService, balanceAudit, onePerOwner} from "../../audit/audit.service";
 import {AuditOperation} from "../../../../prisma/generated/enums";
 
 type TransactionWithRelations = Prisma.TransactionsGetPayload<{
@@ -149,20 +149,15 @@ export class TransferService {
                     ? transfer.credit_transaction_id
                     : transfer.debit_transaction_id;
 
-            await this.assertLinkedTransactionAccessible(user, linkedTransactionId, tx);
+            const linkedAccount = await this.assertLinkedTransactionAccessible(user, linkedTransactionId, tx);
 
             await prisma.transfers.delete({
                 where: {id: transfer.id},
             });
             await this.audit.record(
                 tx,
-                this.rowAudit(
-                    AuditOperation.DELETE,
-                    "transfer.unlink",
-                    "transfers",
-                    transaction.account,
-                    transfer,
-                    null,
+                onePerOwner([transaction.account, linkedAccount]).map((account) =>
+                    this.rowAudit(AuditOperation.DELETE, "transfer.unlink", "transfers", account, transfer, null),
                 ),
             );
 
@@ -225,11 +220,15 @@ export class TransferService {
                         credit_transaction_id: creditTransactionId,
                     },
                 });
-                const debitAccount =
-                    transaction1.id === debitTransactionId ? transaction1.account : transaction2.account;
+                const accounts =
+                    transaction1.id === debitTransactionId
+                        ? [transaction1.account, transaction2.account]
+                        : [transaction2.account, transaction1.account];
                 await this.audit.record(
                     tx,
-                    this.rowAudit(AuditOperation.CREATE, "transfer.link", "transfers", debitAccount, null, transfer),
+                    onePerOwner(accounts).map((account) =>
+                        this.rowAudit(AuditOperation.CREATE, "transfer.link", "transfers", account, null, transfer),
+                    ),
                 );
             });
         } catch (error: unknown) {
@@ -269,7 +268,7 @@ export class TransferService {
         user: UserEntity,
         transactionId: string,
         tx?: TxClient,
-    ): Promise<void> {
+    ): Promise<Accounts> {
         const prisma = this.prismaService.withTx(tx);
         const transaction = await prisma.transactions.findUnique({
             where: {id: transactionId},
@@ -277,7 +276,7 @@ export class TransferService {
         });
 
         if (!transaction) throw new NotFoundException("Transaction not found");
-        await this.accountAccess.assertAccess(user, transaction.account_id, "write", tx);
+        return this.accountAccess.assertAccess(user, transaction.account_id, "write", tx);
     }
 
     private async hydrateTransferTransactions(

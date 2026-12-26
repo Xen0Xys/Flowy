@@ -10,6 +10,8 @@ import crypto from "node:crypto";
 import request from "supertest";
 import {createTestApp, ensureInstanceConfig, registerUser} from "./test-utils";
 import {AuditService} from "../src/modules/audit/audit.service";
+import {TransferService} from "../src/modules/accounting/transfer/transfer.service";
+import {UserEntity} from "../src/modules/users/user/models/entities/user.entity";
 
 let app: NestFastifyApplication;
 let server: Server;
@@ -31,7 +33,9 @@ describe("Audit trail (e2e)", () => {
         await prisma.accountShares.deleteMany();
         await prisma.accounts.deleteMany();
         await prisma.userSettings.deleteMany();
+        await prisma.familyInvites.deleteMany();
         await prisma.users.deleteMany();
+        await prisma.family.deleteMany();
     });
 
     afterAll(async () => {
@@ -105,6 +109,74 @@ describe("Audit trail (e2e)", () => {
             .query({action: "transaction."})
             .set("Authorization", `Bearer ${stranger.token}`);
         expect(strangerView.body.total).toBe(0);
+    });
+
+    test("hides from a member who else the account is shared with", async () => {
+        const {owner, member, stranger, account} = await sharedAccountScenario();
+        const familyId = (await prisma.family.create({data: {name: "Family", currency: "EUR"}})).id;
+        await prisma.users.updateMany({data: {family_id: familyId}});
+        const shared = await request(server)
+            .post(`/account/${account.id}/shares`)
+            .set("Authorization", `Bearer ${owner.token}`)
+            .send({memberId: stranger.user.id, permission: "READ"});
+        expect(shared.status).toBe(201);
+
+        const view = async (token: string) =>
+            (await request(server).get("/audit").query({action: "share."}).set("Authorization", `Bearer ${token}`)).body;
+        expect((await view(owner.token)).total).toBe(1);
+        expect((await view(member.token)).total).toBe(0);
+    });
+
+    test("journals a transfer link for the owner of each side", async () => {
+        const {owner, member, transactionId} = await sharedAccountScenario();
+        const own = (
+            await request(server)
+                .post("/account")
+                .set("Authorization", `Bearer ${member.token}`)
+                .send({name: "Mine", type: "CHECKING", balance: 0})
+        ).body;
+        const credit = await request(server)
+            .post(`/transaction/account/${own.id}`)
+            .set("Authorization", `Bearer ${member.token}`)
+            .send({amount: 42, description: "In", date: "2026-12-10", inBudget: true});
+        const service = app.get(TransferService);
+        const user = {id: member.user.id} as UserEntity;
+        await service.linkTransactions(user, credit.body.id, transactionId);
+        await service.unlinkTransfer(user, credit.body.id);
+
+        for (const action of ["transfer.link", "transfer.unlink"]) {
+            // oxlint-disable-next-line no-await-in-loop
+            const entries = await prisma.auditLogs.findMany({where: {action}});
+            expect(entries.map((entry) => entry.account_owner_id).sort()).toEqual(
+                [owner.user.id, member.user.id].sort(),
+            );
+        }
+    });
+
+    test("a bulk delete journals under each reference its own rows only", async () => {
+        const {owner, account} = await sharedAccountScenario();
+        const ids: string[] = [];
+        for (const name of ["Baker", "Butcher"]) {
+            // oxlint-disable-next-line no-await-in-loop
+            const merchant = await prisma.userMerchants.create({data: {user_id: owner.user.id, name}});
+            ids.push(merchant.id);
+            // oxlint-disable-next-line no-await-in-loop
+            await prisma.transactions.create({
+                data: {account_id: account.id, amount: -1, description: name, merchant_id: merchant.id},
+            });
+        }
+        const deleted = await request(server)
+            .post("/reference/merchants/bulk-delete")
+            .set("Authorization", `Bearer ${owner.token}`)
+            .send({ids});
+        expect(deleted.body.deletedCount).toBe(2);
+
+        const entries = await prisma.auditLogs.findMany({where: {action: "merchant.delete"}});
+        expect(entries).toHaveLength(2);
+        for (const entry of entries) {
+            const {transactions} = entry.metadata as {transactions: {merchant_id: string}[]};
+            expect(transactions.map((row) => row.merchant_id)).toEqual([entry.entity_id!]);
+        }
     });
 
     test("lets the instance owner see everything, by person", async () => {

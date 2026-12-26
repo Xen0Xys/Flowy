@@ -10,7 +10,7 @@ import {PrismaService, TxClient} from "../../helper/prisma.service";
 import {UserEntity} from "../../users/user/models/entities/user.entity";
 import {AccountShareEntity} from "./models/entities/account-share.entity";
 import {AccountSharePermission, AuditOperation} from "../../../../prisma/generated/enums";
-import {AuditEntry, AuditService, withoutRelations} from "../../audit/audit.service";
+import {AuditEntry, AuditService, onePerOwner, withoutRelations} from "../../audit/audit.service";
 
 function shareAudit(
     operation: AuditOperation,
@@ -263,7 +263,10 @@ export class AccountShareService {
                     },
                 ],
             },
-            include: {debit_transaction: {select: {account: {select: {id: true, user_id: true}}}}},
+            include: {
+                debit_transaction: {select: {account: {select: {id: true, user_id: true}}}},
+                credit_transaction: {select: {account: {select: {id: true, user_id: true}}}},
+            },
         });
 
         if (transfers.length === 0) return;
@@ -271,15 +274,17 @@ export class AccountShareService {
         await tx.transfers.deleteMany({where: {id: {in: transfers.map((t) => t.id)}}});
         await this.audit.record(
             tx,
-            transfers.map(({debit_transaction, ...transfer}) => ({
-                operation: AuditOperation.DELETE,
-                action: "transfer.unlink",
-                entityType: "transfers",
-                entityId: transfer.id,
-                accountId: debit_transaction.account.id,
-                accountOwnerId: debit_transaction.account.user_id,
-                before: transfer,
-            })),
+            transfers.flatMap(({debit_transaction, credit_transaction, ...transfer}) =>
+                onePerOwner([debit_transaction.account, credit_transaction.account]).map((account) => ({
+                    operation: AuditOperation.DELETE,
+                    action: "transfer.unlink",
+                    entityType: "transfers",
+                    entityId: transfer.id,
+                    accountId: account.id,
+                    accountOwnerId: account.user_id,
+                    before: transfer,
+                })),
+            ),
         );
         this.logger.log(
             `Detached ${transfers.length} cross-owner transfer(s) between account ${accountId} and user ${exSharedWithId}`,

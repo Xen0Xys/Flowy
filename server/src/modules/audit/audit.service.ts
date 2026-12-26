@@ -49,6 +49,11 @@ export function userSnapshot(user: {
     };
 }
 
+/** Accounts to journal a transfer link under: one per owner, so each of them sees it once. */
+export function onePerOwner<T extends {user_id: string}>(accounts: T[]): T[] {
+    return accounts.filter((account, index) => accounts.findIndex((a) => a.user_id === account.user_id) === index);
+}
+
 /** Entry for a balance moved by `delta` through `{increment}`, from the row the update returned. */
 export function balanceAudit(after: {id: string; user_id: string; balance: number}, delta: number): AuditEntry {
     return {
