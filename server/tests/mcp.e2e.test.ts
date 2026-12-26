@@ -408,7 +408,25 @@ describe("MCP server (e2e)", () => {
                 date: "2026-12-03",
             });
             expect(result.isError).toBe(true);
+            for (const date of ["04/03/2026", "1", "April 2026", "2026-02-31"]) {
+                // oxlint-disable-next-line no-await-in-loop
+                const refused = await call(ctx.client, "create_transaction", {
+                    accountId: ctx.account.id,
+                    amount: -1,
+                    description: "x",
+                    date,
+                });
+                expect(refused.isError).toBe(true);
+            }
             expect(await prisma.transactions.count()).toBe(before);
+
+            const timed = await call(ctx.client, "create_transaction", {
+                accountId: ctx.account.id,
+                amount: -1,
+                description: "x",
+                date: "2026-12-03T10:00:00+01:00",
+            });
+            expect(timed.data.date).toBe("2026-12-03T09:00:00.000Z");
         });
 
         test("manages references, budgets, recurring transactions and transfers", async () => {

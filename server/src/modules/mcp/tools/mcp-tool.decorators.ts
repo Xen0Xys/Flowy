@@ -42,9 +42,9 @@ export function assertLabelsRevealed(caller: McpCaller, what: string): void {
 
 export const uuid = z.uuid();
 
+// `Date.parse` would also take "04/03/2026", and read it as April 3rd.
 export const isoDate = z
-    .string()
-    .refine((value) => !Number.isNaN(Date.parse(value)), "Expected an ISO 8601 date")
+    .union([z.iso.date(), z.iso.datetime({offset: true})], "Expected an ISO 8601 date, e.g. 2026-03-31")
     .describe("ISO 8601 date, e.g. 2026-03-31");
 
 export const money = z
