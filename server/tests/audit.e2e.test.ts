@@ -111,6 +111,24 @@ describe("Audit trail (e2e)", () => {
         expect(strangerView.body.total).toBe(0);
     });
 
+    test("stops naming an account once its share ends", async () => {
+        const {member, account} = await sharedAccountScenario();
+        const own = async () =>
+            (
+                await request(server)
+                    .get("/audit")
+                    .query({action: "transaction."})
+                    .set("Authorization", `Bearer ${member.token}`)
+            ).body.items;
+        expect((await own())[0].accountName).toBe("Joint");
+
+        await prisma.accountShares.deleteMany({where: {account_id: account.id}});
+        await prisma.accounts.update({where: {id: account.id}, data: {name: "Private"}});
+        const items = await own();
+        expect(items).toHaveLength(1);
+        expect(items[0].accountName).toBeNull();
+    });
+
     test("hides from a member who else the account is shared with", async () => {
         const {owner, member, stranger, account} = await sharedAccountScenario();
         const familyId = (await prisma.family.create({data: {name: "Family", currency: "EUR"}})).id;

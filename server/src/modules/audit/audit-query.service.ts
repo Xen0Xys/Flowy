@@ -33,7 +33,9 @@ export class AuditQueryService {
                     : []),
             ],
         };
-        return this.page({AND: [scope, this.filterWhere(filters)]}, filters, false);
+        // Their own past actions stay listed once a share ends, without the current name of the account.
+        const nameable = {OR: [{user_id: user.id}, {id: {in: shared.map((s) => s.account_id)}}]};
+        return this.page({AND: [scope, this.filterWhere(filters)]}, filters, false, nameable);
     }
 
     async listAll(filters: AdminListAuditLogsDto): Promise<AuditLogPageEntity> {
@@ -64,6 +66,7 @@ export class AuditQueryService {
         where: Prisma.AuditLogsWhereInput,
         filters: ListAuditLogsDto,
         includeNetwork: boolean,
+        nameable: Prisma.AccountsWhereInput = {},
     ): Promise<AuditLogPageEntity> {
         const [total, rows] = await Promise.all([
             this.prisma.auditLogs.count({where}),
@@ -76,7 +79,10 @@ export class AuditQueryService {
         ]);
         const accountIds = Array.from(new Set(rows.map((row) => row.account_id).filter((id): id is string => !!id)));
         const accounts = accountIds.length
-            ? await this.prisma.accounts.findMany({where: {id: {in: accountIds}}, select: {id: true, name: true}})
+            ? await this.prisma.accounts.findMany({
+                  where: {AND: [{id: {in: accountIds}}, nameable]},
+                  select: {id: true, name: true},
+              })
             : [];
         const names = new Map(accounts.map((account) => [account.id, account.name]));
         return new AuditLogPageEntity({
