@@ -48,6 +48,8 @@ name, or left out: do not guess them. Ask before deleting anything.`;
                 title: "Flowy",
                 version: appInfo().version,
                 instructions: INSTRUCTIONS,
+                // Localhost only by default. Requests carry a bearer token, never a cookie: another site gains nothing.
+                http: {allowedOrigins: false},
                 auth: {
                     verifier: new FlowyTokenVerifier(oauth, prisma, mcpConfig),
                     resource: mcpConfig.resource(),

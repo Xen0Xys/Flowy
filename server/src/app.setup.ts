@@ -71,6 +71,8 @@ export function configureApp(app: NestFastifyApplication): void {
                     "Authorization",
                     "Mcp-Protocol-Version",
                     "Mcp-Session-Id",
+                    "Mcp-Method",
+                    "Mcp-Name",
                     "Last-Event-ID",
                 ],
                 exposedHeaders: ["WWW-Authenticate", "Mcp-Session-Id", "Mcp-Protocol-Version"],

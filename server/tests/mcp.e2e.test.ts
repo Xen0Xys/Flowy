@@ -117,6 +117,24 @@ describe("MCP server (e2e)", () => {
             .send(initialize);
         expect(response.status).toBe(200);
         expect(response.text).toContain('"serverInfo"');
+
+        const preflight = await request(server)
+            .options("/mcp")
+            .set("Origin", "https://client.example")
+            .set("Access-Control-Request-Method", "POST")
+            .set("Access-Control-Request-Headers", "authorization,mcp-method,mcp-name");
+        expect(preflight.status).toBe(204);
+        expect(preflight.headers["access-control-allow-origin"]).toBe("*");
+        expect(preflight.headers["access-control-allow-headers"]).toContain("Mcp-Method");
+        expect(preflight.headers["access-control-allow-headers"]).toContain("Mcp-Name");
+        const fromBrowser = await request(server)
+            .post("/mcp")
+            .set("Origin", "https://client.example")
+            .set("Accept", "application/json, text/event-stream")
+            .set("Authorization", `Bearer ${tokens.access_token}`)
+            .send(initialize);
+        expect(fromBrowser.status).toBe(200);
+        expect(fromBrowser.headers["access-control-allow-origin"]).toBe("*");
     });
 
     test("stops answering when the instance or the user turns MCP off", async () => {
