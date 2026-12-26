@@ -2043,6 +2043,7 @@
         "mcpDisabled": {
             "title": "Les assistants IA sont désactivés pour votre compte",
             "description": "Autorisez les assistants IA pour continuer. L'accès en écriture reste désactivé et les libellés restent masqués tant que vous ne les modifiez pas.",
+            "descriptionRestored": "Autorisez les assistants IA pour continuer. Vos réglages précédents d'accès en écriture et de libellés s'appliqueront de nouveau : vous les verrez avant d'autoriser.",
             "enable": "Activer les assistants IA et continuer"
         },
         "permissions": {

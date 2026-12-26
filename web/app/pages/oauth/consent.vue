@@ -219,7 +219,13 @@ async function switchAccount() {
                 <Icon class="size-4" name="iconoir:info-circle" />
                 <AlertTitle>{{ t("oauthConsent.mcpDisabled.title") }}</AlertTitle>
                 <AlertDescription class="flex flex-col items-start gap-3">
-                    <span>{{ t("oauthConsent.mcpDisabled.description") }}</span>
+                    <span>
+                        {{
+                            request.writeEnabled || labelMode !== "MASKED"
+                                ? t("oauthConsent.mcpDisabled.descriptionRestored")
+                                : t("oauthConsent.mcpDisabled.description")
+                        }}
+                    </span>
                     <Button :disabled="enabling" size="sm" @click="enableAndContinue">
                         <Icon v-if="enabling" class="size-4" name="svg-spinners:180-ring-with-bg" />
                         {{ t("oauthConsent.mcpDisabled.enable") }}

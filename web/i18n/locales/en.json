@@ -2043,6 +2043,7 @@
         "mcpDisabled": {
             "title": "AI assistants are off for your account",
             "description": "Allow AI assistants to continue. Write access stays off and labels stay masked until you change them.",
+            "descriptionRestored": "Allow AI assistants to continue. Your previous settings for write access and labels will apply again: you will see them before you authorize.",
             "enable": "Enable AI assistants and continue"
         },
         "permissions": {
