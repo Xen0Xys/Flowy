@@ -6,7 +6,9 @@ import type {NestFastifyApplication} from "@nestjs/platform-fastify";
 import {connectMcpClient} from "@nestjs/mcp/testing";
 import {ConfigKey, PrismaClient} from "../prisma/generated/client";
 import {PrismaPg} from "@prisma/adapter-pg";
-import {Server} from "node:http";
+import http, {Server} from "node:http";
+import https from "node:https";
+import type {AddressInfo} from "node:net";
 import request from "supertest";
 import {createTestApp, ensureInstanceConfig, registerUser} from "./test-utils";
 import {
@@ -511,6 +513,30 @@ describe("OAuth authorization server (e2e)", () => {
             }
             await expect(fetcher.fetch(new URL("http://client.example/meta.json"))).rejects.toThrow();
         });
+
+        test("bounds the total duration of a download, not only its silences", async () => {
+            const slow = http.createServer((_request, response) => {
+                response.writeHead(200);
+                const timer = setInterval(() => response.write(" "), 50);
+                response.on("close", () => clearInterval(timer));
+            });
+            await new Promise<void>((resolve) => slow.listen(0, "127.0.0.1", resolve));
+            const {port} = slow.address() as AddressInfo;
+            const spy = spyOn(https, "request").mockImplementation(((
+                _url: URL,
+                _options: unknown,
+                callback: (response: http.IncomingMessage) => void,
+            ) => http.request({host: "127.0.0.1", port}, callback)) as never);
+            try {
+                await expect(
+                    new ClientMetadataFetcher().fetch(new URL("https://client.example/meta.json"), 300),
+                ).rejects.toMatchObject({description: expect.stringContaining("unavailable")});
+            } finally {
+                spy.mockRestore();
+                slow.closeAllConnections();
+                slow.close();
+            }
+        });
     });
 
     describe("purge", () => {
@@ -586,12 +612,18 @@ describe("OAuth helpers", () => {
             "::1",
             "fd00::1",
             "::ffff:127.0.0.1",
+            "::127.0.0.1",
+            "2002:7f00:1::",
+            "2001:0:7f00:1::",
+            "64:ff9b:1::7f00:1",
+            "fec0::1",
             "not-an-ip",
         ]) {
             expect(isPublicAddress(address)).toBe(false);
         }
         expect(isPublicAddress("1.1.1.1")).toBe(true);
         expect(isPublicAddress("2606:4700:4700::1111")).toBe(true);
+        expect(isPublicAddress("2001:4860:4860::8888")).toBe(true);
     });
 
     test("redirect URI rules", () => {

@@ -25,14 +25,19 @@ for (const [address, prefix] of [
     BLOCKED_RANGES.addSubnet(address, prefix, "ipv4");
 }
 for (const [address, prefix] of [
-    ["::", 128],
-    ["::1", 128],
+    // Unspecified, loopback and the deprecated IPv4-compatible addresses (::a.b.c.d).
+    ["::", 96],
     // IPv4-mapped addresses (::ffff:a.b.c.d) are matched against the IPv4 rules by BlockList itself.
+    // NAT64, Teredo and 6to4 embed an IPv4 address, which may be private.
     ["64:ff9b::", 96],
+    ["64:ff9b:1::", 48],
+    ["2001::", 32],
+    ["2002::", 16],
     ["100::", 64],
     ["2001:db8::", 32],
     ["fc00::", 7],
     ["fe80::", 10],
+    ["fec0::", 10],
     ["ff00::", 8],
 ] as const) {
     BLOCKED_RANGES.addSubnet(address, prefix, "ipv6");
@@ -51,7 +56,7 @@ export function isPublicAddress(address: string): boolean {
  */
 @Injectable()
 export class ClientMetadataFetcher {
-    async fetch(url: URL): Promise<unknown> {
+    async fetch(url: URL, timeoutMs = OAUTH_METADATA_DOCUMENT_TIMEOUT_MS): Promise<unknown> {
         if (url.protocol !== "https:") {
             throw new OAuthException("invalid_client", "client_id must be an https URL");
         }
@@ -66,7 +71,6 @@ export class ClientMetadataFetcher {
                 {
                     method: "GET",
                     headers: {accept: "application/json"},
-                    timeout: OAUTH_METADATA_DOCUMENT_TIMEOUT_MS,
                     lookup: (hostname, options, callback) => {
                         dns.lookup(hostname, {...options, all: true}, (error, addresses) => {
                             if (error) return callback(error, "", 0);
@@ -99,7 +103,10 @@ export class ClientMetadataFetcher {
                     response.on("error", reject);
                 },
             );
-            request.on("timeout", () => request.destroy(new Error("timeout")));
+            // The `timeout` option only bounds inactivity: a server sending a byte now and then would
+            // hold the connection for hours.
+            const deadline = setTimeout(() => request.destroy(new Error("timeout")), timeoutMs);
+            request.on("close", () => clearTimeout(deadline));
             request.on("error", reject);
             request.end();
         }).catch((error: Error) => {
