@@ -227,7 +227,7 @@ export class ReferenceService {
             });
             await this.audit.record(tx, {
                 ...referenceAudit(AuditOperation.DELETE, "category", category, null),
-                metadata: impact,
+                metadata: impact.get(category.id),
             });
         });
     }
@@ -273,7 +273,7 @@ export class ReferenceService {
                 tx,
                 categories.map((category) => ({
                     ...referenceAudit(AuditOperation.DELETE, "category", category, null),
-                    metadata: impact,
+                    metadata: impact.get(category.id),
                 })),
             );
 
@@ -385,7 +385,7 @@ export class ReferenceService {
             });
             await this.audit.record(tx, {
                 ...referenceAudit(AuditOperation.DELETE, "merchant", merchant, null),
-                metadata: impact,
+                metadata: impact.get(merchant.id),
             });
         });
     }
@@ -416,7 +416,7 @@ export class ReferenceService {
                 tx,
                 merchants.map((merchant) => ({
                     ...referenceAudit(AuditOperation.DELETE, "merchant", merchant, null),
-                    metadata: impact,
+                    metadata: impact.get(merchant.id),
                 })),
             );
 
@@ -424,12 +424,12 @@ export class ReferenceService {
         });
     }
 
-    /** Rows the delete detaches (`SetNull`) or removes (cascade), kept for a manual rollback. */
+    /** Rows each delete detaches (`SetNull`) or removes (cascade), by reference id, for a manual rollback. */
     private async deletionImpact(
         tx: TxClient,
         kind: "category" | "merchant",
         ids: string[],
-    ): Promise<Record<string, unknown>> {
+    ): Promise<Map<string, Record<string, unknown>>> {
         const column = kind === "category" ? "category_id" : "merchant_id";
         const transactions = await tx.transactions.findMany({
             where: {[column]: {in: ids}},
@@ -441,6 +441,16 @@ export class ReferenceService {
         });
         const budgetedCategories =
             kind === "category" ? await tx.budgetedCategories.findMany({where: {category_id: {in: ids}}}) : [];
-        return {transactions, recurring, budgetedCategories};
+        const impact = new Map(
+            ids.map((id) => [
+                id,
+                {transactions: [] as object[], recurring: [] as object[], budgetedCategories: [] as object[]},
+            ]),
+        );
+        const referenceOf = (row: object) => impact.get((row as Record<string, string>)[column]);
+        for (const row of transactions) referenceOf(row)?.transactions.push(row);
+        for (const row of recurring) referenceOf(row)?.recurring.push(row);
+        for (const row of budgetedCategories) referenceOf(row)?.budgetedCategories.push(row);
+        return impact;
     }
 }
