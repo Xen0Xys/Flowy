@@ -302,12 +302,9 @@ export class MfaService {
     private async buildVerifyResult(userId: string): Promise<MfaVerifyEntity> {
         const user = await this.prisma.users.findUnique({where: {id: userId}});
         if (!user) throw new UnauthorizedException("Invalid verification code");
-        let userEntity = UserService.toUserEntity(user);
-        // Rotate jwt_id after a successful MFA verification: any pre-existing
-        // session token is invalidated, so MFA acts as a hard session boundary.
-        await this.authService.invalidateTokens(userEntity);
-        const refreshed = await this.prisma.users.findUniqueOrThrow({where: {id: userId}});
-        userEntity = UserService.toUserEntity(refreshed);
+        // jwt_id is shared by every session of the user: rotating it here would sign out their other
+        // devices. Sessions opened before MFA was enabled are already gone (enableMfaAndIssueToken).
+        const userEntity = UserService.toUserEntity(user);
         const token = await this.authService.generateToken(userEntity);
         return new MfaVerifyEntity({user: userEntity, token, mfaAutoDisabled: false});
     }
