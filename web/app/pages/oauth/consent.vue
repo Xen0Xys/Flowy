@@ -23,7 +23,8 @@ definePageMeta({
     pageTransition: {name: "fade", mode: "out-in", appear: true},
 });
 
-type ConsentError = {title: string; message: string};
+/** `retry`: the request may still be valid, loading it again can work. */
+type ConsentError = {title: string; message: string; retry?: boolean};
 
 const {t} = useI18n();
 const router = useRouter();
@@ -45,13 +46,15 @@ const writeGranted = computed(() => writeRequested.value && (request.value?.writ
 const labelMode = computed(() => settings.value?.labelMode ?? "MASKED");
 const clientInitial = computed(() => (request.value?.clientName.trim()[0] ?? "?").toUpperCase());
 
-function errorFor(code: string, description?: string | null): ConsentError {
+/** The code comes from the URL, which anyone can forge: only known texts are shown. */
+function errorFor(code: string): ConsentError {
     if (code === "temporarily_unavailable") {
         return {title: t("oauthConsent.errors.unavailableTitle"), message: t("oauthConsent.errors.instanceDisabled")};
     }
     return {
         title: t("oauthConsent.errors.invalidTitle"),
-        message: description || t("oauthConsent.errors.invalidRequest"),
+        message:
+            code === "invalid_client" ? t("oauthConsent.errors.invalidClient") : t("oauthConsent.errors.invalidRequest"),
     };
 }
 
@@ -63,12 +66,13 @@ function errorFromStatus(err: unknown): ConsentError {
     if (status === 403) {
         return {title: t("oauthConsent.errors.unavailableTitle"), message: t("oauthConsent.errors.forbidden")};
     }
-    return {title: t("oauthConsent.errors.genericTitle"), message: t("oauthConsent.errors.generic")};
+    return {title: t("oauthConsent.errors.genericTitle"), message: t("oauthConsent.errors.generic"), retry: true};
 }
 
 async function loadRequest() {
     if (!requestId.value) return;
     loading.value = true;
+    error.value = null;
     try {
         const [req, mcpSettings] = await Promise.allSettled([
             mcp.getAuthorizationRequest(requestId.value),
@@ -78,9 +82,14 @@ async function loadRequest() {
             error.value = errorFromStatus(req.reason);
             return;
         }
+        // Without the settings the screen cannot say what is shared: no consent on a guess.
+        if (mcpSettings.status === "rejected") {
+            error.value = errorFromStatus(mcpSettings.reason);
+            return;
+        }
         request.value = req.value;
-        settings.value = mcpSettings.status === "fulfilled" ? mcpSettings.value : null;
-        if (settings.value && !settings.value.instanceEnabled) {
+        settings.value = mcpSettings.value;
+        if (!settings.value.instanceEnabled) {
             error.value = {
                 title: t("oauthConsent.errors.unavailableTitle"),
                 message: t("oauthConsent.errors.instanceDisabled"),
@@ -95,7 +104,7 @@ onMounted(async () => {
     const params = new URLSearchParams(window.location.hash.slice(1));
     const errorCode = params.get("error");
     if (errorCode) {
-        error.value = errorFor(errorCode, params.get("error_description"));
+        error.value = errorFor(errorCode);
         loading.value = false;
         return;
     }
@@ -169,7 +178,8 @@ async function switchAccount() {
                 <h1 class="font-heading text-xl font-semibold tracking-tight">{{ error.title }}</h1>
             </div>
             <p class="text-muted-foreground text-sm" role="alert">{{ error.message }}</p>
-            <p class="text-muted-foreground text-sm">{{ t("oauthConsent.errors.retryHint") }}</p>
+            <Button v-if="error.retry" @click="loadRequest">{{ t("common.retry") }}</Button>
+            <p v-else class="text-muted-foreground text-sm">{{ t("oauthConsent.errors.retryHint") }}</p>
             <Button as-child variant="outline">
                 <NuxtLink to="/">{{ t("oauthConsent.backToFlowy") }}</NuxtLink>
             </Button>

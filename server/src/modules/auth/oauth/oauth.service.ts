@@ -75,10 +75,11 @@ export class OAuthService {
 
     /** Validates an authorization request and returns where to send the browser. */
     async authorize(query: Record<string, unknown>): Promise<string> {
-        const consentError = (error: string, description: string) =>
-            this.mcpConfig.frontendUrl(
-                `/oauth/consent#${new URLSearchParams({error, error_description: description}).toString()}`,
-            );
+        // The consent page words the error from its code; the detail helps whoever sets up a client.
+        const consentError = (error: string, description: string) => {
+            this.logger.warn(`action=oauth.authorize rejected error=${error} reason=${JSON.stringify(description)}`);
+            return this.mcpConfig.frontendUrl(`/oauth/consent#${new URLSearchParams({error}).toString()}`);
+        };
 
         if (!(await this.mcpConfig.isEnabled())) {
             return consentError("temporarily_unavailable", "MCP is disabled on this instance");
