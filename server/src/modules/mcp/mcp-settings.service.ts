@@ -19,6 +19,8 @@ export class McpSettingsService {
 
     async get(user: UserEntity): Promise<McpSettingsEntity> {
         const settings = await this.load(user.id);
+        // A selected account stays in the selection when its share ends; `update` would refuse it.
+        const accessible = new Set(await this.accountAccess.getAccessibleAccountIds(user, "read"));
         return new McpSettingsEntity({
             instanceEnabled: await this.mcpConfig.isEnabled(),
             serverUrl: this.mcpConfig.resource(),
@@ -26,7 +28,7 @@ export class McpSettingsService {
             labelMode: settings.mcp_label_mode,
             writeEnabled: settings.mcp_write_enabled,
             accountScope: settings.mcp_account_scope,
-            accountIds: settings.mcp_accounts.map((entry) => entry.account_id),
+            accountIds: settings.mcp_accounts.map((entry) => entry.account_id).filter((id) => accessible.has(id)),
         });
     }
 
