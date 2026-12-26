@@ -194,6 +194,11 @@ describe("SsoController (e2e)", () => {
 
         const me = await agent.get("/user/me").set("Authorization", `Bearer ${exchange.body.token}`);
         expect(me.status).toBe(200);
+
+        const signup = await prisma.auditLogs.findFirstOrThrow({
+            where: {action: "auth.register", entity_id: exchange.body.user.id},
+        });
+        expect(signup.metadata).toEqual({provider: "test-oauth2"});
     });
 
     test("ticket is single-use", async () => {
@@ -282,6 +287,10 @@ describe("SsoController (e2e)", () => {
         const location = new URL(callback.headers.location);
         expect(location.pathname).toBe("/settings/user/profile");
         expect(location.searchParams.get("sso")).toBe("ok");
+        const link = await prisma.auditLogs.findFirstOrThrow({
+            where: {action: "sso.link", entity_id: reg.body.user.id},
+        });
+        expect(link.actor_label).toContain(reg.body.user.email);
         expect(location.hash).toBe("");
         expect(await prisma.ssoLoginTickets.count()).toBe(0);
     });

@@ -302,26 +302,56 @@ describe("MfaController (e2e)", () => {
         expect(verify.status).toBe(401);
     });
 
-    test("MFA verify rotates jwt_id so old tokens are invalidated", async () => {
+    test("enabling MFA ends the sessions opened before it", async () => {
         const user = await registerUser(server);
-        const {secret} = await setupMfa(user.token, user.password);
-        const preMfaToken = user.token;
+        await setupMfa(user.token, user.password);
+        const check = await agent.get("/user/me").set("Authorization", `Bearer ${user.token}`);
+        expect(check.status).toBe(401);
+    });
 
-        await prisma.userTotpSecret.update({
-            where: {user_id: user.user.id},
-            data: {last_used_step: null},
+    test("an MFA login keeps the user's other devices and MCP clients connected", async () => {
+        const user = await registerUser(server);
+        const {backupCodes, token: firstDevice} = await setupMfa(user.token, user.password);
+        const client = await prisma.oAuthClients.create({
+            data: {client_id: `mfa-${crypto.randomUUID()}`, kind: "DYNAMIC", name: "Assistant", redirect_uris: []},
         });
-        const totp = new OTPAuth.TOTP({secret: OTPAuth.Secret.fromBase32(secret), digits: 6, period: 30});
+        await prisma.oAuthGrants.create({data: {user_id: user.user.id, client_ref: client.id, scopes: []}});
 
         const login = await agent.post("/auth/login").send({email: user.user.email, password: user.password});
         const verify = await agent
-            .post("/auth/mfa/totp/verify")
-            .send({challengeToken: login.body.challengeToken, code: totp.generate()});
+            .post("/auth/mfa/backup-codes/verify")
+            .send({challengeToken: login.body.challengeToken, code: backupCodes[0]});
         expect(verify.status).toBe(201);
 
-        // The pre-MFA token (from initial registration) is now invalid.
-        const check = await agent.get("/user/me").set("Authorization", `Bearer ${preMfaToken}`);
-        expect(check.status).toBe(401);
+        for (const token of [firstDevice, verify.body.token]) {
+            // oxlint-disable-next-line no-await-in-loop
+            const check = await agent.get("/user/me").set("Authorization", `Bearer ${token}`);
+            expect(check.status).toBe(200);
+        }
+        expect(await prisma.oAuthGrants.count({where: {user_id: user.user.id}})).toBe(1);
+        await prisma.oAuthClients.delete({where: {id: client.id}});
+    });
+
+    test("journals each step of an MFA login, the login itself only once complete", async () => {
+        const user = await registerUser(server);
+        const {backupCodes} = await setupMfa(user.token, user.password);
+        await prisma.auditLogs.deleteMany();
+
+        const login = await agent.post("/auth/login").send({email: user.user.email, password: user.password});
+        const {challengeToken} = login.body;
+        await agent.post("/auth/mfa/backup-codes/verify").send({challengeToken, code: "00000000"});
+        const verify = await agent.post("/auth/mfa/backup-codes/verify").send({challengeToken, code: backupCodes[0]});
+        expect(verify.status).toBe(201);
+
+        const entries = await prisma.auditLogs.findMany({
+            where: {account_owner_id: user.user.id},
+            orderBy: {id: "asc"},
+        });
+        expect(entries.map((entry) => [entry.action, entry.actor_user_id])).toEqual([
+            ["auth.mfa_challenge", null],
+            ["auth.mfa_failed", null],
+            ["auth.login", user.user.id],
+        ]);
     });
 
     test("confirmTotpSetup preserves backup codes when a passkey is already enrolled", async () => {

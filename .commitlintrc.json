@@ -35,7 +35,10 @@
                 "updates",
                 "import",
                 "settings",
-                "onboarding"
+                "onboarding",
+                "mcp",
+                "oauth",
+                "audit"
             ]
         ]
     },

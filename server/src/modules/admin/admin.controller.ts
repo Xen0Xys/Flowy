@@ -20,6 +20,7 @@ import {UserEntity} from "../users/user/models/entities/user.entity";
 import {AdminDeleteUserDto} from "./models/dto/admin-delete-user.dto";
 import {AdminResetMfaDto} from "./models/dto/admin-reset-mfa.dto";
 import {RegistrationEnabledDto} from "./models/dto/registration-enabled.dto";
+import {McpEnabledDto} from "./models/dto/mcp-enabled.dto";
 import {UpdateOwnerDto} from "./models/dto/update-owner.dto";
 import {InstanceSettingsDto} from "./models/dto/instance-settings.dto";
 import {AdminService} from "./admin.service";
@@ -53,6 +54,13 @@ export class AdminController {
     @ApiBearerAuth()
     async updateRegistrationEnabled(@User() user: UserEntity, @Body() body: RegistrationEnabledDto) {
         return this.adminService.updateRegistrationEnabled(body.registrationEnabled);
+    }
+
+    @Patch("instance/mcp_enabled")
+    @UseGuards(JwtAuthGuard, InstanceOwnerGuard)
+    @ApiBearerAuth()
+    async updateMcpEnabled(@Body() body: McpEnabledDto): Promise<void> {
+        return this.adminService.updateMcpEnabled(body.mcpEnabled);
     }
 
     @Get("users")

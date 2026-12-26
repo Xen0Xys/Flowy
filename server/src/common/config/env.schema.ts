@@ -27,8 +27,12 @@ export const envSchema = Joi.object({
     }),
     WEBAUTHN_RP_NAME: Joi.string().optional().allow(""),
     WEBAUTHN_ORIGINS: Joi.string().optional().allow(""),
-    // SSO: BACKEND_URL and the SSO_<N>_* providers are validated by SsoConfigService.
+    // Public URLs, required by SSO and MCP. The SSO_<N>_* providers are validated by SsoConfigService.
     FRONTEND_URL: Joi.string()
+        .uri({scheme: ["http", "https"]})
+        .optional()
+        .allow(""),
+    BACKEND_URL: Joi.string()
         .uri({scheme: ["http", "https"]})
         .optional()
         .allow(""),

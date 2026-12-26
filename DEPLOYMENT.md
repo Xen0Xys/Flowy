@@ -264,6 +264,82 @@ Adjust the realm segment for Authentik (`https://sso.corp.example.com/applicatio
 - An account created through SSO has no password. Its owner can add a password later from `Settings > Profile > Security`.
 - `ALLOWED_EMAIL_DOMAINS` is only enforced when an SSO identity is created or linked. Tightening the allowlist after the fact does not evict users whose original email is no longer in the list; unlink them from `Settings > Profile > Linked accounts` (as the user) or delete the account (as instance owner) if you want to fully lock them out.
 
+### 2.4 MCP server (AI assistants)
+
+Flowy exposes a [Model Context Protocol](https://modelcontextprotocol.io) server so assistants (Claude, ChatGPT, Cursor, ...) can read accounts, transactions, budgets, recurring transactions and reports, and, if the user allows it, change them. It is off by default, at two levels:
+
+1. The instance owner turns it on in the instance settings (`/settings/admin/instance`).
+2. Each user turns it on in the **AI assistants** settings (`/settings/user/mcp`), and chooses there whether labels are shared (`FULL`, `MASKED` by default: merchant or category name instead of the bank label, `NONE`), whether writes are allowed (off by default) and which accounts are exposed. Shared accounts keep the permissions they have on the web.
+
+**Requirements**: `BACKEND_URL` and `FRONTEND_URL` must be set (see §2.3): the toggle stays disabled otherwise. `BACKEND_URL` includes the API prefix, if any.
+
+| Endpoint                                                        | URL                                                                        |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| MCP server (what users paste in their assistant)                | `$BACKEND_URL/mcp`                                                         |
+| Protected resource metadata (RFC 9728)                          | `<origin>/.well-known/oauth-protected-resource/<path of $BACKEND_URL>/mcp` |
+| Authorization server metadata (RFC 8414), issuer `$BACKEND_URL` | `<origin>/.well-known/oauth-authorization-server/<path of $BACKEND_URL>`   |
+| OAuth endpoints                                                 | `$BACKEND_URL/oauth/{authorize,token,register,revoke}`                     |
+| Consent page                                                    | `$FRONTEND_URL/oauth/consent`                                              |
+
+Flowy is its own OAuth 2.1 authorization server for MCP clients: authorization code with PKCE (S256), RFC 8707 resource indicators, Client ID Metadata Documents and Dynamic Client Registration, opaque access tokens (1 h) and rotating refresh tokens (30 days). No client secret is involved. Changing a password, signing out all devices, turning MFA on or off (or having it reset) or turning MCP off for the user revokes their MCP connections; turning it off for the instance revokes all of them. Signing in on another device revokes nothing.
+
+Limits that follow from the user's choices: unless labels are `FULL`, a client can neither read nor set the keywords of categories and merchants, nor change the label of a transaction or the name of a recurring one, which it cannot see; when only some accounts are exposed, it cannot create an account nor delete a category or a merchant, which other accounts may use.
+
+**Reverse proxy with a prefix**: the `.well-known` documents sit at the root of the backend origin, outside the prefix. When the API is served under `/api` on the frontend domain, forward `/.well-known/oauth-*` to the backend as well. The example below, for Caddy, strips the prefix before the backend sees it: set `BACKEND_URL=https://flowy.example.com/api` and leave `APP_PREFIX` empty. With `APP_PREFIX=/api`, drop the `uri strip_prefix` line instead.
+
+```caddy
+flowy.example.com {
+    handle /api/* {
+        uri strip_prefix /api
+        reverse_proxy flowy-server:4000
+    }
+    handle /.well-known/oauth-* {
+        reverse_proxy flowy-server:4000
+    }
+    reverse_proxy flowy-web:3000
+}
+```
+
+These routes, `/oauth/token`, `/oauth/register`, `/oauth/revoke` and `/mcp` answer CORS requests from any origin, without credentials: MCP clients call them from their own domains.
+
+`/mcp` has two rate limits: `THROTTLE_LIMIT` per access token, and ten times that per IP address, since hosted assistants share a few addresses between all their users.
+
+### 2.5 Audit trail
+
+Every change (web, MCP or scheduled job) and every security event (login, failed login of an existing account, MFA, SSO linking, password, MCP authorization) is journaled in the `audit_logs` table, with the source, the actor, the MCP client if any, and the full rows before and after the change. MCP reads are journaled too; the owner of a shared account sees the ones that name this account, not a search or a report over every account of the member. Users see their own actions and those on their accounts (**Activity**, `/settings/user/activity`); the instance owner sees everything (**Audit log**, `/settings/admin/audit`). Reads are kept 6 months, everything else 1 year, purged daily at 3 AM.
+
+Deleting a user anonymizes the journal: their name, email addresses, IP addresses and browsers are erased, only their id stays. Entries about their accounts and transactions keep their content until they expire.
+
+There is no rollback button, but `before` and `after` hold the raw rows with their column names, so a change can be reverted by hand. Every entry of one request shares a `correlation_id`:
+
+```sql
+-- What one request did, in order
+SELECT created_at, operation, action, entity_type, entity_id, before, after
+FROM audit_logs WHERE correlation_id = '<id>' ORDER BY created_at, id;
+
+-- Restore a deleted transaction
+INSERT INTO transactions
+SELECT * FROM jsonb_populate_record(NULL::transactions, (SELECT before FROM audit_logs WHERE id = '<entry id>'));
+
+-- It was one side of a transfer: once both transactions exist, restore their link
+INSERT INTO transfers
+SELECT r.* FROM audit_logs l, jsonb_populate_record(NULL::transfers, l.metadata -> 'transfer') r
+WHERE l.id = '<entry id>' AND jsonb_typeof(l.metadata -> 'transfer') = 'object';
+
+-- Undo an update of a transaction
+UPDATE transactions t SET (amount, description, date, merchant_id, category_id, is_rebalance, in_budget) =
+    (r.amount, r.description, r.date, r.merchant_id, r.category_id, r.is_rebalance, r.in_budget)
+FROM jsonb_populate_record(NULL::transactions, (SELECT before FROM audit_logs WHERE id = '<entry id>')) r
+WHERE t.id = r.id;
+
+-- After any of the above: recompute the balance of each account involved
+UPDATE accounts a SET balance = COALESCE(
+    (SELECT round(sum(t.amount)::numeric, 2) FROM transactions t WHERE t.account_id = a.id), 0)
+WHERE a.id = '<account id>';
+```
+
+Run them in one database transaction. Recompute balances rather than copying them from the `account.balance` entries: these hold the balance of that moment, without the changes made since. Restoring a row fails if its category or merchant was deleted in the meantime: restore that one first, or clear the column.
+
 ## 3. `docker-compose.yaml` variant (prebuilt images)
 
 This file uses:
@@ -345,6 +421,8 @@ In production, deploy this file via the Coolify UI with all required `SERVICE_*`
 | SSO providers ignored on startup                                  | `SSO_*` vars not propagated to the container                 | For Compose: `.env` is loaded via `env_file:`. For Coolify: add short-form `- SSO_<N>_*` entries in `flowy-server` `environment:` (see §2.2) |
 | SSO login: "started in another tab or browser"                    | The provider page was opened in another tab or browser       | Start the SSO login again and complete it in the same tab                                                                                    |
 | SSO login: "Invalid or expired sign-in link"                      | Login ticket older than 60 s or already used                 | Start the SSO login again                                                                                                                    |
+| MCP toggle disabled in the admin settings                         | `BACKEND_URL` or `FRONTEND_URL` missing                      | Set both (see §2.4), then restart                                                                                                            |
+| Assistant cannot find the authorization server                    | `/.well-known/oauth-*` not forwarded to the backend          | Route `/.well-known/oauth-*` to `flowy-server` in the reverse proxy (see §2.4)                                                               |
 | Boot fails: `WEBAUTHN_RP_ID must be set explicitly in production` | Variable missing; Docker defaults `NODE_ENV` to `production` | Set `WEBAUTHN_RP_ID=<frontend-hostname>` in `.env` (no scheme, no port)                                                                      |
 
 ## 8. Upgrading from 1.x

@@ -16,6 +16,7 @@ import {
 } from "@/lib/validation";
 import {FormControl, FormField, FormItem, FormLabel, FormMessage} from "@/components/ui/form";
 import SsoProviderButtons from "@/components/auth/SsoProviderButtons.vue";
+import {takeOAuthReturn} from "@/utils/oauth";
 
 definePageMeta({
     layout: "auth",
@@ -81,7 +82,7 @@ async function submit() {
             email: form.value.email,
             password: form.value.password,
         });
-        await router.push("/");
+        await router.push(takeOAuthReturn() ?? "/");
     } catch (err: any) {
         error.value = null;
     } finally {

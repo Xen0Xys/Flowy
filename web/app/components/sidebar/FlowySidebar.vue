@@ -396,6 +396,22 @@ const isMac = computed(() => {
                                         </NuxtLink>
                                     </SidebarMenuButton>
                                 </SidebarMenuItem>
+                                <SidebarMenuItem>
+                                    <SidebarMenuButton :is-active="isActiveFunction('/settings/user/mcp')" as-child>
+                                        <NuxtLink to="/settings/user/mcp">
+                                            <Icon name="iconoir:sparks"></Icon>
+                                            {{ t("sidebar.mcp") }}
+                                        </NuxtLink>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                                <SidebarMenuItem>
+                                    <SidebarMenuButton :is-active="isActiveFunction('/settings/user/activity')" as-child>
+                                        <NuxtLink to="/settings/user/activity">
+                                            <Icon name="iconoir:activity"></Icon>
+                                            {{ t("sidebar.activity") }}
+                                        </NuxtLink>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
                             </SidebarMenu>
                         </SidebarGroupContent>
                     </SidebarGroup>
@@ -432,6 +448,14 @@ const isMac = computed(() => {
                                         <NuxtLink to="/settings/admin/sso">
                                             <Icon name="iconoir:lock-key"></Icon>
                                             {{ t("sidebar.sso") }}
+                                        </NuxtLink>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                                <SidebarMenuItem>
+                                    <SidebarMenuButton :is-active="isActiveFunction('/settings/admin/audit')" as-child>
+                                        <NuxtLink to="/settings/admin/audit">
+                                            <Icon name="iconoir:journal"></Icon>
+                                            {{ t("sidebar.audit") }}
                                         </NuxtLink>
                                     </SidebarMenuButton>
                                 </SidebarMenuItem>

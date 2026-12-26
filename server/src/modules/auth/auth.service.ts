@@ -4,6 +4,8 @@ import crypto from "crypto";
 import argon2 from "argon2";
 import {Users} from "../../../prisma/generated/client";
 import {ConfigKey} from "../../../prisma/generated/enums";
+import {AuditService, registrationAudit} from "../audit/audit.service";
+import {actorLabel} from "../../common/context/request-context";
 import {UserEntity} from "../users/user/models/entities/user.entity";
 import {LoginUserEntity} from "../users/user/models/entities/login-user.entity";
 import {MfaChallengeEntity} from "./mfa/models/entities/mfa-challenge.entity";
@@ -23,6 +25,7 @@ export class AuthService {
         private readonly instanceConfigService: InstanceConfigService,
         private readonly jwtService: JwtService,
         private readonly mfaChallengeService: MfaChallengeService,
+        private readonly audit: AuditService,
     ) {}
 
     async generateToken(user: UserEntity): Promise<string> {
@@ -63,19 +66,22 @@ export class AuthService {
             });
         }
 
-        const user = await this.prismaService.users.create({
-            data: {
-                username,
-                email,
-                password: hashed,
-                jwt_id: crypto.randomBytes(16).toString("hex"),
-            },
-        });
-
-        await this.prismaService.config.upsert({
-            where: {key: ConfigKey.INSTANCE_OWNER},
-            update: {},
-            create: {key: ConfigKey.INSTANCE_OWNER, value: user.id},
+        const user = await this.prismaService.$transaction(async (tx) => {
+            const created = await tx.users.create({
+                data: {
+                    username,
+                    email,
+                    password: hashed,
+                    jwt_id: crypto.randomBytes(16).toString("hex"),
+                },
+            });
+            // Not an upsert: it fails when several people register at once on a new instance.
+            await tx.config.createMany({
+                data: {key: ConfigKey.INSTANCE_OWNER, value: created.id},
+                skipDuplicates: true,
+            });
+            await this.audit.record(tx, registrationAudit(created));
+            return created;
         });
 
         const userEntity: UserEntity = this.toUserEntity(user);
@@ -89,7 +95,11 @@ export class AuthService {
         const user = await this.prismaService.users.findFirst({
             where: {email},
         });
-        if (!user) throw new UnauthorizedException("Invalid email or password");
+        if (!user) {
+            // Not journaled: anyone could fill the audit trail with made-up addresses.
+            this.logger.warn("action=auth.login rejected reason=unknown_email");
+            throw new UnauthorizedException("Invalid email or password");
+        }
 
         if (!user.password) {
             // SSO-only account: no local password to verify against. Give the
@@ -99,7 +109,15 @@ export class AuthService {
         }
 
         const valid = await argon2.verify(user.password, password);
-        if (!valid) throw new UnauthorizedException("Invalid email or password");
+        if (!valid) {
+            // No actor: whoever typed the password is not known to be this user.
+            await this.audit.event("auth.login_failed", {
+                entityType: "users",
+                entityId: user.id,
+                accountOwnerId: user.id,
+            });
+            throw new UnauthorizedException("Invalid email or password");
+        }
 
         return this.completeLogin(user);
     }
@@ -110,11 +128,17 @@ export class AuthService {
      */
     async completeLogin(user: Users): Promise<LoginResponse> {
         if (user.mfa_enabled) {
+            await this.audit.event("auth.mfa_challenge", {
+                entityType: "users",
+                entityId: user.id,
+                accountOwnerId: user.id,
+            });
             const methods = await this.mfaChallengeService.getEnrolledMethods(user.id);
             const challengeToken = await this.mfaChallengeService.generateChallengeToken(user.id);
             return new MfaChallengeEntity({challengeToken, methods});
         }
 
+        await this.recordLogin(user);
         const userEntity: UserEntity = this.toUserEntity(user);
         return new LoginUserEntity({
             user: userEntity,
@@ -122,13 +146,38 @@ export class AuthService {
         });
     }
 
-    async invalidateTokens(user: UserEntity): Promise<void> {
-        await this.prismaService.users.update({
-            where: {id: user.id},
-            data: {
-                jwt_id: crypto.randomBytes(16).toString("hex"),
-            },
+    /** Journals a completed login: every factor the account requires was accepted. */
+    async recordLogin(user: Users, metadata?: Record<string, unknown>): Promise<void> {
+        await this.audit.event("auth.login", {
+            entityType: "users",
+            entityId: user.id,
+            accountOwnerId: user.id,
+            actorUserId: user.id,
+            actorLabel: actorLabel(user),
+            metadata,
         });
+    }
+
+    async signOutEverywhere(user: UserEntity): Promise<void> {
+        await this.invalidateTokens(user);
+        await this.audit.event("auth.logout_all", {
+            entityType: "users",
+            entityId: user.id,
+            accountOwnerId: user.id,
+        });
+    }
+
+    /** Ends every session of the user, including the ones handed to MCP clients. */
+    async invalidateTokens(user: UserEntity): Promise<void> {
+        await this.prismaService.$transaction([
+            this.prismaService.users.update({
+                where: {id: user.id},
+                data: {
+                    jwt_id: crypto.randomBytes(16).toString("hex"),
+                },
+            }),
+            this.prismaService.oAuthGrants.deleteMany({where: {user_id: user.id}}),
+        ]);
     }
 
     private toUserEntity(user: Users): UserEntity {

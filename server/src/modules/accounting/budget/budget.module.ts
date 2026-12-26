@@ -7,7 +7,7 @@ import {AccountModule} from "../account/account.module";
 @Module({
     controllers: [BudgetController],
     providers: [BudgetService],
-    exports: [],
+    exports: [BudgetService],
     imports: [RecurringTransactionModule, AccountModule],
 })
 export class BudgetModule {}

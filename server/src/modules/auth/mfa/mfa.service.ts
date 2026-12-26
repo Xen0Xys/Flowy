@@ -15,6 +15,8 @@ import type {
     RegistrationResponseJSON,
 } from "@simplewebauthn/server";
 import {MFA_CHALLENGE_AUDIENCE} from "./mfa.constants";
+import type {MfaMethod} from "./mfa-factor.interface";
+import {AuditService} from "../../audit/audit.service";
 
 interface MfaChallengePayload {
     sub: string;
@@ -46,7 +48,12 @@ export class MfaService {
         private readonly totpFactor: TotpFactorService,
         private readonly backupCodeFactor: BackupCodeFactorService,
         private readonly passkeyFactor: PasskeyFactorService,
+        private readonly audit: AuditService,
     ) {}
+
+    private async securityEvent(userId: string, action: string, metadata?: Record<string, unknown>): Promise<void> {
+        await this.audit.event(action, {entityType: "users", entityId: userId, accountOwnerId: userId, metadata});
+    }
 
     async setupTotp(user: UserEntity, currentPassword: string): Promise<TotpSetupResult> {
         await this.userService.verifyPassword(user, currentPassword);
@@ -64,11 +71,13 @@ export class MfaService {
             // MFA was already enabled via passkey: adding TOTP as an extra
             // factor should not invalidate existing backup codes or tokens.
             this.logger.log(`TOTP added to existing MFA user=${user.id}`);
+            await this.securityEvent(user.id, "mfa.totp_add");
             return {backupCodes: null, token: null};
         }
 
         const {backupCodes, token} = await this.enableMfaAndIssueToken(user);
         this.logger.log(`MFA enabled user=${user.id} via=totp`);
+        await this.securityEvent(user.id, "mfa.enable", {via: "totp"});
         return {backupCodes: backupCodes ?? [], token};
     }
 
@@ -80,11 +89,13 @@ export class MfaService {
         if (!ok) throw new UnauthorizedException("Invalid verification code");
 
         await this.totpFactor.purge(user.id);
+        await this.securityEvent(user.id, "mfa.totp_remove");
 
         const passkeyCount = await this.passkeyFactor.countForUser(user.id);
         if (passkeyCount === 0) {
             await this.purgeMfa(user.id);
             await this.authService.invalidateTokens(user);
+            await this.securityEvent(user.id, "mfa.disable");
             this.logger.log(`MFA disabled after TOTP removed (no passkey left) user=${user.id}`);
             return;
         }
@@ -98,6 +109,7 @@ export class MfaService {
 
         await this.purgeMfa(user.id);
         await this.authService.invalidateTokens(user);
+        await this.securityEvent(user.id, "mfa.disable");
 
         this.logger.log(`MFA fully disabled user=${user.id}`);
     }
@@ -111,6 +123,7 @@ export class MfaService {
         await this.verifyAnyFactor(user.id, proof);
 
         const codes = await this.backupCodeFactor.generate(user.id);
+        await this.securityEvent(user.id, "mfa.backup_codes_regenerate");
         this.logger.log(`Backup codes regenerated user=${user.id}`);
         return codes;
     }
@@ -121,7 +134,7 @@ export class MfaService {
 
         const ok = await factor.verify(session.userId, code);
         if (!ok) {
-            await this.failChallenge(session);
+            await this.failChallenge(session, method);
             throw new UnauthorizedException("Invalid verification code");
         }
         await this.completeChallenge(session);
@@ -129,7 +142,7 @@ export class MfaService {
         // Q1: never auto-disable MFA after backup-code login. Backup codes are a
         // per-code recovery escape hatch, not an MFA kill switch: keep TOTP and
         // passkeys intact.
-        return this.buildVerifyResult(session.userId);
+        return this.buildVerifyResult(session.userId, method);
     }
 
     async getFactors(user: UserEntity): Promise<{
@@ -172,17 +185,21 @@ export class MfaService {
     ): Promise<{passkey: PasskeySummary; token: string | null; backupCodes: string[] | null}> {
         const wasEnabled = user.mfaEnabled;
         const passkey = await this.passkeyFactor.verifyRegistration(user.id, response, label);
+        await this.securityEvent(user.id, "mfa.passkey_add", {label});
 
         if (wasEnabled) {
             return {passkey, token: null, backupCodes: null};
         }
         const {backupCodes, token} = await this.enableMfaAndIssueToken(user);
         this.logger.log(`MFA enabled user=${user.id} via=passkey`);
+        await this.securityEvent(user.id, "mfa.enable", {via: "passkey"});
         return {passkey, token, backupCodes: backupCodes ?? []};
     }
 
     async renamePasskey(user: UserEntity, passkeyId: string, label: string): Promise<PasskeySummary> {
-        return this.passkeyFactor.rename(user.id, passkeyId, label);
+        const passkey = await this.passkeyFactor.rename(user.id, passkeyId, label);
+        await this.securityEvent(user.id, "mfa.passkey_rename", {passkeyId});
+        return passkey;
     }
 
     async deletePasskey(
@@ -199,6 +216,7 @@ export class MfaService {
         if (!ok) throw new UnauthorizedException("Invalid passkey response");
 
         await this.passkeyFactor.delete(user.id, passkeyId);
+        await this.securityEvent(user.id, "mfa.passkey_remove", {passkeyId});
 
         // If this was the last passkey and no TOTP is enrolled, MFA has no
         // remaining factor: disable it and invalidate tokens.
@@ -209,6 +227,7 @@ export class MfaService {
         if (passkeyCount === 0 && !totpEnrolled) {
             await this.purgeMfa(user.id);
             await this.authService.invalidateTokens(user);
+            await this.securityEvent(user.id, "mfa.disable");
             this.logger.log(`MFA disabled after last passkey removed user=${user.id}`);
         }
     }
@@ -233,11 +252,11 @@ export class MfaService {
         const session = await this.openChallenge(challengeToken);
         const ok = await this.passkeyFactor.verifyAuthentication(session.userId, response);
         if (!ok) {
-            await this.failChallenge(session);
+            await this.failChallenge(session, "passkey");
             throw new UnauthorizedException("Invalid passkey response");
         }
         await this.completeChallenge(session);
-        return this.buildVerifyResult(session.userId);
+        return this.buildVerifyResult(session.userId, "passkey");
     }
 
     async resetForUser(userId: string): Promise<void> {
@@ -286,16 +305,14 @@ export class MfaService {
         return {token, backupCodes};
     }
 
-    private async buildVerifyResult(userId: string): Promise<MfaVerifyEntity> {
+    private async buildVerifyResult(userId: string, method: MfaMethod): Promise<MfaVerifyEntity> {
         const user = await this.prisma.users.findUnique({where: {id: userId}});
         if (!user) throw new UnauthorizedException("Invalid verification code");
-        let userEntity = UserService.toUserEntity(user);
-        // Rotate jwt_id after a successful MFA verification: any pre-existing
-        // session token is invalidated, so MFA acts as a hard session boundary.
-        await this.authService.invalidateTokens(userEntity);
-        const refreshed = await this.prisma.users.findUniqueOrThrow({where: {id: userId}});
-        userEntity = UserService.toUserEntity(refreshed);
+        // jwt_id is shared by every session of the user: rotating it here would sign out their other
+        // devices. Sessions opened before MFA was enabled are already gone (enableMfaAndIssueToken).
+        const userEntity = UserService.toUserEntity(user);
         const token = await this.authService.generateToken(userEntity);
+        await this.authService.recordLogin(user, {mfa: method});
         return new MfaVerifyEntity({user: userEntity, token, mfaAutoDisabled: false});
     }
 
@@ -334,7 +351,7 @@ export class MfaService {
         await this.prisma.mfaChallengeTokens.delete({where: {id: session.jti}}).catch(() => undefined);
     }
 
-    private async failChallenge(session: ChallengeSession): Promise<void> {
+    private async failChallenge(session: ChallengeSession, method: MfaMethod): Promise<void> {
         // Atomic decrement + auto-delete when exhausted, keyed by the row id.
         // Two racing failures cannot double-decrement past 0 because updateMany
         // requires attempts_remaining > 1.
@@ -345,6 +362,7 @@ export class MfaService {
         if (decremented.count === 0) {
             await this.prisma.mfaChallengeTokens.delete({where: {id: session.jti}}).catch(() => undefined);
         }
+        await this.securityEvent(session.userId, "auth.mfa_failed", {method});
     }
 
     private async parseChallengePayload(challengeToken: string): Promise<{userId: string; jti: string}> {

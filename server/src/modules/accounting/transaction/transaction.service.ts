@@ -1,5 +1,5 @@
 import {BadRequestException, Injectable, Logger, NotFoundException} from "@nestjs/common";
-import {PrismaService, TxClient} from "../../helper/prisma.service";
+import {LONG_TRANSACTION, PrismaService, TxClient} from "../../helper/prisma.service";
 import {UserEntity} from "../../users/user/models/entities/user.entity";
 import {TransactionEntity} from "./models/entities/transaction.entity";
 import {CreateTransactionDto} from "./models/dto/create-transaction.dto";
@@ -21,6 +21,11 @@ import {TransactionSummaryEntity} from "./models/entities/transaction-summary.en
 import {DeleteTransactionQueryDto} from "./models/dto/delete-transaction-query.dto";
 import {ReferenceMatcherService, ReferenceSuggestion} from "../reference/reference-matcher.service";
 import {AccountAccessService} from "../account/account-access.service";
+import {AuditEntry, AuditService, balanceAudit, withoutRelations} from "../../audit/audit.service";
+import {AuditOperation} from "../../../../prisma/generated/enums";
+
+const transactionRow = (row: object) =>
+    withoutRelations(row, "account", "merchant", "category", "credit_transfer", "debit_transfer");
 
 type TransactionWithRelations = Prisma.TransactionsGetPayload<{
     include: {
@@ -39,6 +44,7 @@ export class TransactionService {
         private readonly prismaService: PrismaService,
         private readonly referenceMatcher: ReferenceMatcherService,
         private readonly accountAccess: AccountAccessService,
+        private readonly audit: AuditService,
     ) {}
 
     async suggestReferences(user: UserEntity, description: string, accountId: string): Promise<ReferenceSuggestion> {
@@ -162,14 +168,14 @@ export class TransactionService {
         );
 
         const transaction = await this.prismaService.$transaction(async (tx) => {
-            await tx.accounts.update({
+            const updatedAccount = await tx.accounts.update({
                 where: {id: accountId},
                 data: {
                     balance: {increment: createTransactionDto.amount},
                 },
             });
 
-            return tx.transactions.create({
+            const created = await tx.transactions.create({
                 data: {
                     account_id: accountId,
                     amount: createTransactionDto.amount,
@@ -181,6 +187,11 @@ export class TransactionService {
                     in_budget: createTransactionDto.inBudget,
                 },
             });
+            await this.audit.record(tx, [
+                this.transactionAudit(AuditOperation.CREATE, account.user_id, null, created),
+                balanceAudit(updatedAccount, createTransactionDto.amount),
+            ]);
+            return created;
         });
 
         const createdTransaction = await this.prismaService.transactions.findUniqueOrThrow({
@@ -240,7 +251,7 @@ export class TransactionService {
                 0,
             );
 
-            await tx.transactions.createMany({
+            const created = await tx.transactions.createManyAndReturn({
                 data: analysis.toInsert.map((transaction) => ({
                     account_id: accountId,
                     amount: transaction.amount,
@@ -253,18 +264,30 @@ export class TransactionService {
                 })),
             });
 
-            await tx.accounts.update({
+            const updatedAccount = await tx.accounts.update({
                 where: {id: accountId},
                 data: {
                     balance: {increment: totalAmount},
                 },
             });
+            await this.audit.record(tx, [
+                ...created.map((row) =>
+                    this.transactionAudit(
+                        AuditOperation.CREATE,
+                        updatedAccount.user_id,
+                        null,
+                        row,
+                        "transaction.import",
+                    ),
+                ),
+                balanceAudit(updatedAccount, totalAmount),
+            ]);
 
             return {
                 insertedCount: analysis.toInsert.length,
                 duplicates: analysis.duplicates,
             };
-        });
+        }, LONG_TRANSACTION);
     }
 
     async updateTransaction(
@@ -343,30 +366,41 @@ export class TransactionService {
                     const linkedNextAmount = this.toDecimal(-nextAmount);
                     const linkedDelta = this.toDecimal(linkedNextAmount - linkedTransaction.amount);
 
-                    await tx.accounts.update({
+                    const linkedAccount = await tx.accounts.update({
                         where: {id: linkedTransaction.account_id},
                         data: {
                             balance: {increment: linkedDelta},
                         },
                     });
+                    await this.audit.record(tx, balanceAudit(linkedAccount, linkedDelta));
 
                     linkedUpdateData.amount = linkedNextAmount;
                 }
 
-                await tx.transactions.update({
+                const linkedUpdated = await tx.transactions.update({
                     where: {id: linkedTransactionId},
                     data: linkedUpdateData,
                 });
+                await this.audit.record(
+                    tx,
+                    this.transactionAudit(
+                        AuditOperation.UPDATE,
+                        linkedTransaction.account.user_id,
+                        linkedTransaction,
+                        linkedUpdated,
+                    ),
+                );
             }
 
-            await tx.accounts.update({
+            const updatedAccount = await tx.accounts.update({
                 where: {id: transaction.account_id},
                 data: {
                     balance: {increment: delta},
                 },
             });
+            if (delta !== 0) await this.audit.record(tx, balanceAudit(updatedAccount, delta));
 
-            return tx.transactions.update({
+            const updated = await tx.transactions.update({
                 where: {id: transactionId},
                 data: {
                     ...(updateTransactionDto.amount !== undefined ? {amount: updateTransactionDto.amount} : {}),
@@ -386,6 +420,11 @@ export class TransactionService {
                     ...(updateTransactionDto.inBudget !== undefined ? {in_budget: updateTransactionDto.inBudget} : {}),
                 },
             });
+            await this.audit.record(
+                tx,
+                this.transactionAudit(AuditOperation.UPDATE, transaction.account.user_id, transaction, updated),
+            );
+            return updated;
         });
 
         const hydratedTransaction = await this.prismaService.transactions.findUniqueOrThrow({
@@ -422,7 +461,7 @@ export class TransactionService {
                 where: {id: transactionId},
             });
 
-            await tx.accounts.update({
+            const updatedAccount = await tx.accounts.update({
                 where: {
                     id: transaction.account_id,
                 },
@@ -430,6 +469,12 @@ export class TransactionService {
                     balance: {decrement: transaction.amount},
                 },
             });
+            await this.audit.record(tx, [
+                this.transactionAudit(AuditOperation.DELETE, transaction.account.user_id, transaction, null, undefined, {
+                    transfer,
+                }),
+                balanceAudit(updatedAccount, -transaction.amount),
+            ]);
 
             if (!transfer || !shouldDeleteLinkedTransaction) {
                 return;
@@ -457,7 +502,7 @@ export class TransactionService {
                 where: {id: linkedTransactionId},
             });
 
-            await tx.accounts.update({
+            const linkedAccount = await tx.accounts.update({
                 where: {
                     id: linkedTransaction.account_id,
                 },
@@ -465,7 +510,33 @@ export class TransactionService {
                     balance: {decrement: linkedTransaction.amount},
                 },
             });
+            await this.audit.record(tx, [
+                this.transactionAudit(AuditOperation.DELETE, linkedTransaction.account.user_id, linkedTransaction, null),
+                balanceAudit(linkedAccount, -linkedTransaction.amount),
+            ]);
         });
+    }
+
+    private transactionAudit(
+        operation: AuditOperation,
+        accountOwnerId: string,
+        before: Prisma.TransactionsGetPayload<object> | null,
+        after: Prisma.TransactionsGetPayload<object> | null,
+        action?: string,
+        metadata?: Record<string, unknown>,
+    ): AuditEntry {
+        const row = after ?? before!;
+        return {
+            operation,
+            action: action ?? `transaction.${operation.toLowerCase()}`,
+            entityType: "transactions",
+            entityId: row.id,
+            accountId: row.account_id,
+            accountOwnerId,
+            before: before ? transactionRow(before) : undefined,
+            after: after ? transactionRow(after) : undefined,
+            metadata,
+        };
     }
 
     toTransactionEntity(transaction: TransactionWithRelations): TransactionEntity {

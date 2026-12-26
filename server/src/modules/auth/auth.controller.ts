@@ -29,6 +29,6 @@ export class AuthController {
     @ApiBearerAuth()
     @HttpCode(HttpStatus.NO_CONTENT)
     async invalidateTokens(@User() user: UserEntity): Promise<void> {
-        await this.authService.invalidateTokens(user);
+        await this.authService.signOutEverywhere(user);
     }
 }

@@ -8,6 +8,6 @@ import {AccountModule} from "../account/account.module";
     controllers: [TransferController],
     providers: [TransferService],
     imports: [TransactionModule, AccountModule],
-    exports: [],
+    exports: [TransferService],
 })
 export class TransferModule {}

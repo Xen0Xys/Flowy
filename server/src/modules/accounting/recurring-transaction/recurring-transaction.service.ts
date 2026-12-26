@@ -17,10 +17,31 @@ import {CategoryEntity} from "../reference/models/entities/category.entity";
 import {Prisma, RecurringTransactions} from "../../../../prisma/generated/client";
 import {computeNextRunAt, enumerateOccurrencesInMonth, isValidTimezone} from "./recurring-transaction.utils";
 import {AccountAccessService} from "../account/account-access.service";
+import {AuditEntry, AuditService, withoutRelations} from "../../audit/audit.service";
+import {AuditOperation} from "../../../../prisma/generated/enums";
 
 type RecurringWithRelations = Prisma.RecurringTransactionsGetPayload<{
     include: {merchant: true; category: true};
 }>;
+
+function recurringAudit(
+    operation: AuditOperation,
+    action: string,
+    before: RecurringTransactions | null,
+    after: RecurringTransactions | null,
+): AuditEntry {
+    const row = (after ?? before)!;
+    return {
+        operation,
+        action,
+        entityType: "recurring_transactions",
+        entityId: row.id,
+        accountId: row.account_id,
+        accountOwnerId: row.user_id,
+        before: before ? withoutRelations(before, "merchant", "category", "account") : undefined,
+        after: after ? withoutRelations(after, "merchant", "category", "account") : undefined,
+    };
+}
 
 const EXECUTIONS_LOOKUP_MARGIN_MS = 24 * 60 * 60 * 1000;
 
@@ -29,6 +50,7 @@ export class RecurringTransactionService {
     constructor(
         private readonly prismaService: PrismaService,
         private readonly accountAccess: AccountAccessService,
+        private readonly audit: AuditService,
     ) {}
 
     async list(user: UserEntity, filters: ListRecurringTransactionsDto): Promise<RecurringTransactionEntity[]> {
@@ -78,26 +100,30 @@ export class RecurringTransactionService {
             initialAnchor,
         );
 
-        const created = await this.prismaService.recurringTransactions.create({
-            data: {
-                // The account owner is the effective user_id so that ownership
-                // stays consistent with the account it targets.
-                user_id: account.user_id,
-                account_id: accountId,
-                name: dto.name,
-                amount: this.toDecimal(dto.amount),
-                merchant_id: dto.merchantId ?? null,
-                category_id: dto.categoryId ?? null,
-                frequency: dto.frequency,
-                day_of_month: dto.dayOfMonth ?? null,
-                day_of_week: dto.dayOfWeek ?? null,
-                month_of_year: dto.monthOfYear ?? null,
-                timezone: dto.timezone,
-                in_budget: dto.inBudget,
-                is_enabled: dto.isEnabled ?? true,
-                next_run_at: nextRunAt,
-            },
-            include: {merchant: true, category: true},
+        const created = await this.prismaService.$transaction(async (tx) => {
+            const row = await tx.recurringTransactions.create({
+                data: {
+                    // The account owner is the effective user_id so that ownership
+                    // stays consistent with the account it targets.
+                    user_id: account.user_id,
+                    account_id: accountId,
+                    name: dto.name,
+                    amount: this.toDecimal(dto.amount),
+                    merchant_id: dto.merchantId ?? null,
+                    category_id: dto.categoryId ?? null,
+                    frequency: dto.frequency,
+                    day_of_month: dto.dayOfMonth ?? null,
+                    day_of_week: dto.dayOfWeek ?? null,
+                    month_of_year: dto.monthOfYear ?? null,
+                    timezone: dto.timezone,
+                    in_budget: dto.inBudget,
+                    is_enabled: dto.isEnabled ?? true,
+                    next_run_at: nextRunAt,
+                },
+                include: {merchant: true, category: true},
+            });
+            await this.audit.record(tx, recurringAudit(AuditOperation.CREATE, "recurring.create", null, row));
+            return row;
         });
 
         return this.toEntity(created);
@@ -184,26 +210,37 @@ export class RecurringTransactionService {
             data.last_failure_at = null;
         }
 
-        const updated = await this.prismaService.recurringTransactions.update({
-            where: {id},
-            data,
-            include: {merchant: true, category: true},
+        const updated = await this.prismaService.$transaction(async (tx) => {
+            const row = await tx.recurringTransactions.update({
+                where: {id},
+                data,
+                include: {merchant: true, category: true},
+            });
+            await this.audit.record(tx, recurringAudit(AuditOperation.UPDATE, "recurring.update", rt, row));
+            return row;
         });
 
         return this.toEntity(updated);
     }
 
     async delete(user: UserEntity, id: string): Promise<void> {
-        await this.getAccessibleOrThrow(user, id, "write");
-        await this.prismaService.recurringTransactions.delete({where: {id}});
+        const rt = await this.getAccessibleOrThrow(user, id, "write");
+        await this.prismaService.$transaction(async (tx) => {
+            await tx.recurringTransactions.delete({where: {id}});
+            await this.audit.record(tx, recurringAudit(AuditOperation.DELETE, "recurring.delete", rt, null));
+        });
     }
 
     async toggle(user: UserEntity, id: string, isEnabled: boolean): Promise<RecurringTransactionEntity> {
-        await this.getAccessibleOrThrow(user, id, "write");
-        const updated = await this.prismaService.recurringTransactions.update({
-            where: {id},
-            data: {is_enabled: isEnabled},
-            include: {merchant: true, category: true},
+        const rt = await this.getAccessibleOrThrow(user, id, "write");
+        const updated = await this.prismaService.$transaction(async (tx) => {
+            const row = await tx.recurringTransactions.update({
+                where: {id},
+                data: {is_enabled: isEnabled},
+                include: {merchant: true, category: true},
+            });
+            await this.audit.record(tx, recurringAudit(AuditOperation.UPDATE, "recurring.toggle", rt, row));
+            return row;
         });
         return this.toEntity(updated);
     }

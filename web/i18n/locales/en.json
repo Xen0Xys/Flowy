@@ -10,6 +10,7 @@
         "moreActions": "More actions",
         "save": "Save",
         "saving": "Saving...",
+        "retry": "Try again",
         "delete": "Delete",
         "deleting": "Deleting...",
         "cancel": "Cancel",
@@ -43,7 +44,11 @@
             "profile": "Profile",
             "family": "Family",
             "settings": "Settings",
-            "reports": "Reports"
+            "reports": "Reports",
+            "oauthConsent": "Authorize an AI assistant",
+            "adminAudit": "Audit log",
+            "mcp": "AI assistants",
+            "activity": "Activity"
         }
     },
     "auth": {
@@ -266,7 +271,10 @@
         "profile": "Profile",
         "family": "Family",
         "references": "References",
-        "import": "Import"
+        "import": "Import",
+        "mcp": "AI assistants",
+        "activity": "Activity",
+        "audit": "Audit log"
     },
     "sidebar": {
         "overview": "Overview",
@@ -291,7 +299,10 @@
         "getHelp": "Get Help",
         "search": "Search",
         "wip": "WIP",
-        "logOut": "Log out"
+        "logOut": "Log out",
+        "mcp": "AI assistants",
+        "activity": "Activity",
+        "audit": "Audit log"
     },
     "commandPalette": {
         "placeholder": "Type a command or search...",
@@ -605,6 +616,15 @@
         "currentPassword": "Current password",
         "newPassword": "New password",
         "changePasswordButton": "Change password",
+        "signOutEverywhere": {
+            "title": "Signed-in devices",
+            "description": "Signs out all your devices, this one included, and disconnects your AI assistants.",
+            "button": "Sign out all devices",
+            "confirmTitle": "Sign out all devices?",
+            "confirmDescription": "You will have to sign in again on each device, this one included, and authorize your AI assistants again.",
+            "done": "All devices are signed out",
+            "failed": "Failed to sign out the devices"
+        },
         "setPasswordButton": "Set password",
         "updating": "Updating...",
         "dangerZone": "Danger zone",
@@ -773,6 +793,24 @@
             "unknown": "unknown",
             "toasts": {
                 "versionsCopied": "Versions copied to clipboard"
+            },
+            "mcp": {
+                "title": "AI assistants (MCP)",
+                "description": "Let users connect AI assistants such as Claude or ChatGPT to their Flowy data",
+                "enabled": "AI assistants enabled",
+                "unavailable": "Unavailable: set the FRONTEND_URL and BACKEND_URL environment variables of the server to the public URLs of Flowy, then restart it.",
+                "serverUrl": "MCP server URL",
+                "copyUrl": "Copy the URL",
+                "disableTitle": "Disable AI assistants?",
+                "disableDescription": "Every AI assistant connected on this instance will be disconnected immediately. Users will have to authorize them again once you turn this back on.",
+                "disableConfirm": "Disable and disconnect",
+                "toasts": {
+                    "updated": "AI assistant setting updated",
+                    "urlCopied": "URL copied to clipboard"
+                },
+                "errors": {
+                    "update": "Failed to update the AI assistant setting"
+                }
             }
         },
         "users": {
@@ -970,6 +1008,14 @@
                 "unsetPrimary": "Remove as default description",
                 "limitReached": "Limit of {max} keywords reached"
             }
+        },
+        "activity": {
+            "title": "Activity",
+            "subtitle": "Changes made by you, by the AI assistants you connected and on the accounts shared with you"
+        },
+        "audit": {
+            "title": "Audit log",
+            "subtitle": "Every change and security event on this instance"
         }
     },
     "user": {
@@ -1712,6 +1758,305 @@
             "toasts": {
                 "callbackCopied": "Redirect URI copied to clipboard"
             }
+        }
+    },
+    "mcp": {
+        "title": "AI assistants",
+        "subtitle": "Connect an AI assistant to your Flowy data through MCP and choose what it can see and do",
+        "errors": {
+            "load": "Failed to load the AI assistant settings",
+            "save": "Failed to save the AI assistant settings",
+            "loadClients": "Failed to load the connected assistants",
+            "disconnect": "Failed to disconnect the assistant",
+            "copy": "Could not copy to clipboard"
+        },
+        "toasts": {
+            "saved": "Settings saved"
+        },
+        "instanceDisabled": {
+            "title": "AI assistants are disabled on this instance",
+            "description": "The instance owner has to enable them in the instance settings before you can connect one."
+        },
+        "connection": {
+            "title": "Connection",
+            "description": "Flowy exposes your data to AI assistants through the Model Context Protocol (MCP)",
+            "enable": "Allow AI assistants",
+            "enableHint": "Turning this off disconnects every assistant you authorized.",
+            "serverUrl": "MCP server URL",
+            "copyUrl": "Copy the URL",
+            "urlCopied": "URL copied to clipboard",
+            "howTo": "How to connect",
+            "steps": {
+                "enable": "Allow AI assistants above.",
+                "add": "In your AI client, add this URL as a custom connector or MCP server.",
+                "authorize": "The client opens Flowy so you can review and authorize the access."
+            }
+        },
+        "labels": {
+            "title": "Transaction labels",
+            "description": "Bank labels can contain personal details (names, references, places). Choose what the assistant receives.",
+            "default": "Default",
+            "recurringNote": "Recurring transaction names follow the same rule.",
+            "modes": {
+                "FULL": {
+                    "title": "Full labels",
+                    "description": "Bank transaction labels are sent as is."
+                },
+                "MASKED": {
+                    "title": "Masked labels",
+                    "description": "The label is replaced by the merchant name, else the category name, else nothing. Text search is disabled for the assistant."
+                },
+                "NONE": {
+                    "title": "No labels",
+                    "description": "Labels are never sent to the assistant."
+                }
+            }
+        },
+        "write": {
+            "title": "Write access",
+            "description": "Off by default: the assistant can only read your data.",
+            "enable": "Allow the assistant to change data",
+            "warningTitle": "The assistant can change your data",
+            "warning": "It can create, modify and delete transactions, budgets, categories and other data on the accounts it can access. Every change is recorded in your activity."
+        },
+        "accounts": {
+            "title": "Accounts",
+            "description": "Choose the accounts the assistant can access",
+            "all": "All accounts",
+            "allHint": "Every account you can access (yours and the ones shared with you), with the same permissions as on the web.",
+            "selected": "Selected accounts",
+            "selectedHint": "Only the accounts checked below.",
+            "none": "You have no account yet.",
+            "selectedCount": "No account selected | 1 account selected | {count} accounts selected"
+        },
+        "clients": {
+            "title": "Connected assistants",
+            "description": "Applications you authorized to access Flowy",
+            "count": "{count} connected",
+            "neverUsed": "never",
+            "lastUsed": "Last used: {date}",
+            "connectedAt": "connected on {date}",
+            "disconnect": "Disconnect",
+            "disconnectTitle": "Disconnect this assistant?",
+            "disconnectDescription": "{client} will lose access to your Flowy data immediately. You can authorize it again later.",
+            "disconnected": "Assistant disconnected",
+            "empty": "No assistant connected yet."
+        },
+        "scopes": {
+            "read": "Read",
+            "write": "Write"
+        },
+        "disableDialog": {
+            "title": "Disallow AI assistants?",
+            "description": "Every assistant you connected will be disconnected and will have to be authorized again.",
+            "confirm": "Disallow and disconnect"
+        }
+    },
+    "audit": {
+        "errors": {
+            "load": "Failed to load the activity"
+        },
+        "filters": {
+            "user": "User",
+            "allUsers": "All users",
+            "source": "Source",
+            "allSources": "All sources",
+            "operation": "Operation",
+            "allOperations": "All operations",
+            "account": "Account",
+            "allAccounts": "All accounts",
+            "reset": "Reset filters"
+        },
+        "refresh": "Refresh",
+        "empty": "No activity yet.",
+        "emptyFiltered": "No activity matches these filters.",
+        "total": "{count} entry | {count} entries",
+        "previousPage": "Previous page",
+        "nextPage": "Next page",
+        "pagination": "Page {page} of {total}",
+        "sources": {
+            "WEB": "Web",
+            "MCP": "AI assistant",
+            "SYSTEM": "System"
+        },
+        "operations": {
+            "CREATE": "Creation",
+            "UPDATE": "Update",
+            "DELETE": "Deletion",
+            "READ": "Read",
+            "EVENT": "Event"
+        },
+        "system": "Flowy",
+        "unknownActor": "Unknown user",
+        "deletedUser": "Deleted user",
+        "viaClient": "{actor} via {client}",
+        "mcpTool": "AI assistant read: {tool}",
+        "details": {
+            "action": "Action",
+            "entity": "Record",
+            "correlationId": "Request ID",
+            "client": "AI assistant",
+            "ip": "IP address",
+            "userAgent": "User agent",
+            "changes": "Changed fields",
+            "field": "Field",
+            "before": "Before",
+            "after": "After",
+            "metadata": "Details"
+        },
+        "actions": {
+            "transaction": {
+                "create": "Transaction created",
+                "update": "Transaction updated",
+                "delete": "Transaction deleted",
+                "import": "Transactions imported",
+                "recurring": "Recurring transaction posted"
+            },
+            "account": {
+                "create": "Account created",
+                "update": "Account updated",
+                "delete": "Account deleted",
+                "balance": "Account balance changed",
+                "integrity_fix": "Account balance corrected"
+            },
+            "transfer": {
+                "create": "Transfer created",
+                "link": "Transfer linked",
+                "unlink": "Transfer unlinked"
+            },
+            "category": {
+                "create": "Category created",
+                "update": "Category updated",
+                "delete": "Category deleted"
+            },
+            "merchant": {
+                "create": "Merchant created",
+                "update": "Merchant updated",
+                "delete": "Merchant deleted"
+            },
+            "budget": {
+                "create": "Budget created",
+                "update": "Budget updated",
+                "delete": "Budget deleted"
+            },
+            "recurring": {
+                "create": "Recurring transaction created",
+                "update": "Recurring transaction updated",
+                "delete": "Recurring transaction deleted",
+                "toggle": "Recurring transaction paused or resumed"
+            },
+            "share": {
+                "create": "Account shared",
+                "update": "Account sharing updated",
+                "revoke": "Account sharing revoked",
+                "revoke_family_exit": "Account sharing revoked (left the family)",
+                "revoke_family_deleted": "Account sharing revoked (family deleted)",
+                "revoke_user_deleted": "Account sharing revoked (user deleted)"
+            },
+            "family": {
+                "create": "Family created",
+                "update": "Family updated",
+                "delete": "Family deleted",
+                "invite": "Family invitation sent",
+                "invite_delete": "Family invitation revoked",
+                "join": "Family joined",
+                "quit": "Family left",
+                "remove_member": "Family member removed",
+                "promote_admin": "Family member made administrator"
+            },
+            "auth": {
+                "login": "Signed in",
+                "logout_all": "All devices signed out",
+                "login_failed": "Sign-in failed: wrong password",
+                "mfa_challenge": "Password accepted, second factor requested",
+                "mfa_failed": "Sign-in failed: second factor rejected",
+                "register": "Account registered"
+            },
+            "mfa": {
+                "enable": "Two-factor authentication enabled",
+                "disable": "Two-factor authentication disabled",
+                "totp_add": "Authenticator app added",
+                "totp_remove": "Authenticator app removed",
+                "backup_codes_regenerate": "Backup codes regenerated",
+                "passkey_add": "Passkey added",
+                "passkey_remove": "Passkey removed",
+                "passkey_rename": "Passkey renamed"
+            },
+            "sso": {
+                "link": "SSO account linked",
+                "unlink": "SSO account unlinked"
+            },
+            "user": {
+                "update_username": "Username changed",
+                "update_email": "Email changed",
+                "change_password": "Password changed",
+                "set_password": "Password set",
+                "reset_password": "Password reset",
+                "delete_self": "Account deleted"
+            },
+            "admin": {
+                "registration_enabled": "Public registration setting changed",
+                "mcp_enabled": "AI assistant setting of the instance changed",
+                "delete_user": "User deleted",
+                "instance_owner": "Instance owner changed",
+                "set_password": "User password reset",
+                "reset_mfa": "User two-factor authentication reset"
+            },
+            "oauth": {
+                "authorize": "AI assistant authorized",
+                "revoke": "AI assistant disconnected",
+                "refresh_reuse": "AI assistant token reuse detected"
+            },
+            "mcp": {
+                "settings": "AI assistant settings changed"
+            }
+        }
+    },
+    "oauthConsent": {
+        "title": "Connect {client}",
+        "subtitle": "{client} wants to access your Flowy data through MCP.",
+        "redirecting": "Returning to the application...",
+        "redirectingHint": "If nothing happens, go back to your AI client. You can close this tab.",
+        "backToFlowy": "Back to Flowy",
+        "redirectTo": "You will be sent back to",
+        "unverifiedClient": "This application registered itself: only continue if you started this connection.",
+        "selfDeclaredClient": "This application is published by {host}, which chose its name and logo: only continue if you trust that site and started this connection.",
+        "deny": "Deny",
+        "approve": "Authorize",
+        "signedInAs": "Signed in as {user}.",
+        "switchAccount": "Use another account",
+        "settingsHint": "You can change these options or disconnect the assistant at any time in",
+        "settingsLink": "Settings - AI assistants",
+        "errors": {
+            "unavailableTitle": "AI assistants are unavailable",
+            "instanceDisabled": "AI assistants are disabled on this Flowy instance. Ask its owner to enable them.",
+            "invalidTitle": "Invalid request",
+            "invalidRequest": "This authorization request is invalid.",
+            "invalidClient": "Flowy does not recognize this application, or could not verify it.",
+            "expiredTitle": "Request expired",
+            "expired": "This authorization request expired or was already answered.",
+            "forbidden": "AI assistants are disabled for your account or on this instance.",
+            "genericTitle": "Something went wrong",
+            "generic": "The authorization could not be completed.",
+            "retryHint": "Start the connection again from your AI client."
+        },
+        "mcpDisabled": {
+            "title": "AI assistants are off for your account",
+            "description": "Allow AI assistants to continue. Write access stays off and labels stay masked until you change them.",
+            "descriptionRestored": "Allow AI assistants to continue. Your previous settings for write access and labels will apply again: you will see them before you authorize.",
+            "enable": "Enable AI assistants and continue"
+        },
+        "permissions": {
+            "read": "Read your data",
+            "readHint": "Accounts, transactions, budgets, categories, merchants, recurring transactions and reports.",
+            "write": "Change your data",
+            "writeHint": "Create, modify and delete data on the accounts it can access.",
+            "writeOff": "No changes",
+            "writeOffRequested": "Write access was requested but is off in your settings: the assistant will only read. You can enable it later in the settings.",
+            "writeOffHint": "The assistant will only read your data.",
+            "labels": "Transaction labels",
+            "accounts": "Accounts",
+            "selectedAccounts": "No account selected | 1 selected account | {count} selected accounts"
         }
     }
 }

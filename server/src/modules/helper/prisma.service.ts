@@ -7,6 +7,12 @@ import {PrismaClient} from "../../../prisma/generated/client";
 /** Client accepted by services that can run inside or outside an interactive transaction. */
 export type TxClient = Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends">;
 
+/**
+ * For transactions that journal many rows (import, account or user deletion): the 5 s Prisma allows by
+ * default would roll them back on a large account.
+ */
+export const LONG_TRANSACTION = {timeout: 60_000};
+
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
     static readonly logger: Logger = new Logger(PrismaService.name);

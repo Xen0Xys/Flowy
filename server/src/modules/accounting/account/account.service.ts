@@ -1,12 +1,44 @@
-import {PrismaService} from "../../helper/prisma.service";
+import {LONG_TRANSACTION, PrismaService} from "../../helper/prisma.service";
 import {BadRequestException, ForbiddenException, Injectable, Logger, OnModuleInit} from "@nestjs/common";
-import {AccountTypes} from "../../../../prisma/generated/enums";
+import {AccountTypes, AuditOperation} from "../../../../prisma/generated/enums";
 import {UserEntity} from "../../users/user/models/entities/user.entity";
 import {UserService} from "../../users/user/user.service";
 import {AccountEntity} from "./models/entities/account.entity";
 import {Accounts} from "../../../../prisma/generated/client";
 import {UpdateAccountDto} from "./models/dto/update-account.dto";
 import {AccessLevel, AccountAccessService} from "./account-access.service";
+import {AuditEntry, AuditService} from "../../audit/audit.service";
+
+function accountAudit(
+    operation: AuditOperation,
+    action: string,
+    before: Accounts | null,
+    after: Accounts | null,
+): AuditEntry {
+    const row = (after ?? before)!;
+    return {
+        operation,
+        action,
+        entityType: "accounts",
+        entityId: row.id,
+        accountId: row.id,
+        accountOwnerId: row.user_id,
+        before: before ?? undefined,
+        after: after ?? undefined,
+    };
+}
+
+function rebalanceAudit(account: Accounts, transaction: {id: string}): AuditEntry {
+    return {
+        operation: AuditOperation.CREATE,
+        action: "transaction.create",
+        entityType: "transactions",
+        entityId: transaction.id,
+        accountId: account.id,
+        accountOwnerId: account.user_id,
+        after: transaction,
+    };
+}
 
 @Injectable()
 export class AccountService implements OnModuleInit {
@@ -16,6 +48,7 @@ export class AccountService implements OnModuleInit {
         private readonly prismaService: PrismaService,
         private readonly accountAccess: AccountAccessService,
         private readonly userService: UserService,
+        private readonly audit: AuditService,
     ) {}
 
     async onModuleInit() {
@@ -74,13 +107,19 @@ export class AccountService implements OnModuleInit {
                 );
 
                 // oxlint-disable-next-line no-await-in-loop
-                await this.prismaService.accounts.update({
-                    where: {
-                        id: account.id,
-                    },
-                    data: {
-                        balance: expectedBalance,
-                    },
+                await this.prismaService.$transaction(async (tx) => {
+                    const fixed = await tx.accounts.update({
+                        where: {
+                            id: account.id,
+                        },
+                        data: {
+                            balance: expectedBalance,
+                        },
+                    });
+                    await this.audit.record(
+                        tx,
+                        accountAudit(AuditOperation.UPDATE, "account.integrity_fix", account, fixed),
+                    );
                 });
 
                 this.logger.log(
@@ -107,24 +146,31 @@ export class AccountService implements OnModuleInit {
         accountType: AccountTypes,
         balance?: number,
     ): Promise<AccountEntity> {
-        const account: Accounts = await this.prismaService.accounts.create({
-            data: {
-                user_id: user.id,
-                name,
-                balance: this.toDecimal(balance || 0),
-                type: accountType,
-            },
-        });
-        if (balance)
-            await this.prismaService.transactions.create({
+        const account: Accounts = await this.prismaService.$transaction(async (tx) => {
+            const created = await tx.accounts.create({
                 data: {
-                    account_id: account.id,
-                    amount: balance,
-                    description: "Account rebalance adjustment",
-                    is_rebalance: true,
-                    in_budget: false,
+                    user_id: user.id,
+                    name,
+                    balance: this.toDecimal(balance || 0),
+                    type: accountType,
                 },
             });
+            const entries: AuditEntry[] = [accountAudit(AuditOperation.CREATE, "account.create", null, created)];
+            if (balance) {
+                const rebalance = await tx.transactions.create({
+                    data: {
+                        account_id: created.id,
+                        amount: balance,
+                        description: "Account rebalance adjustment",
+                        is_rebalance: true,
+                        in_budget: false,
+                    },
+                });
+                entries.push(rebalanceAudit(created, rebalance));
+            }
+            await this.audit.record(tx, entries);
+            return created;
+        });
         return this.toAccountEntity(account, user.username);
     }
 
@@ -153,7 +199,7 @@ export class AccountService implements OnModuleInit {
             const {_count, user: owner, ...rest} = account;
             return this.toAccountEntity(rest, owner.username, permission === "WRITE" ? "write" : "read", _count.shares);
         });
-        return [...ownedEntities, ...sharedEntities];
+        return this.accountAccess.filterToScope([...ownedEntities, ...sharedEntities], (account) => account.id);
     }
 
     async getAccount(user: UserEntity, id: string): Promise<AccountEntity> {
@@ -179,12 +225,33 @@ export class AccountService implements OnModuleInit {
         }
         await this.userService.verifyPassword(user, currentPassword);
         await this.prismaService.$transaction(async (tx) => {
-            await tx.accounts.delete({where: {id: accountId}});
+            // Everything the cascade removes, so the account can be rebuilt from the audit trail.
+            const transactions = await tx.transactions.findMany({where: {account_id: accountId}});
+            const transfers = await tx.transfers.findMany({
+                where: {
+                    OR: [{debit_transaction: {account_id: accountId}}, {credit_transaction: {account_id: accountId}}],
+                },
+            });
+            const shares = await tx.accountShares.findMany({where: {account_id: accountId}});
+            const recurring = await tx.recurringTransactions.findMany({where: {account_id: accountId}});
+            const executions = await tx.recurringTransactionExecutions.findMany({
+                where: {recurring_transaction: {account_id: accountId}},
+            });
+            const budgetLinks = await tx.budgetAccounts.findMany({where: {account_id: accountId}});
+            const deleted = await tx.accounts.delete({where: {id: accountId}});
             // Scope to the caller: only sweep the caller's own budgets that lost
             // their entire account scope. A DB-wide `none: {}` would delete
             // orphan budgets across every tenant.
-            await tx.budgets.deleteMany({where: {user_id: user.id, accounts: {none: {}}}});
-        });
+            const orphanBudgets = await tx.budgets.findMany({
+                where: {user_id: user.id, accounts: {none: {}}},
+                include: {budgeted_categories: true},
+            });
+            await tx.budgets.deleteMany({where: {id: {in: orphanBudgets.map((budget) => budget.id)}}});
+            await this.audit.record(tx, {
+                ...accountAudit(AuditOperation.DELETE, "account.delete", deleted, null),
+                metadata: {transactions, transfers, shares, recurring, executions, budgetLinks, orphanBudgets},
+            });
+        }, LONG_TRANSACTION);
     }
 
     async updateAccount(user: UserEntity, accountId: string, body: UpdateAccountDto): Promise<AccountEntity> {
@@ -213,8 +280,10 @@ export class AccountService implements OnModuleInit {
                 include: {_count: {select: {shares: true}}},
             });
 
+            const {_count: _shares, ...updatedRow} = updated;
+            const entries: AuditEntry[] = [accountAudit(AuditOperation.UPDATE, "account.update", account, updatedRow)];
             if (hasBalanceUpdate && rebalanceAmount !== 0) {
-                await tx.transactions.create({
+                const rebalance = await tx.transactions.create({
                     data: {
                         account_id: accountId,
                         amount: rebalanceAmount,
@@ -223,7 +292,9 @@ export class AccountService implements OnModuleInit {
                         in_budget: false,
                     },
                 });
+                entries.push(rebalanceAudit(updatedRow, rebalance));
             }
+            await this.audit.record(tx, entries);
 
             return updated;
         });

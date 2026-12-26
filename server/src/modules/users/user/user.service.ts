@@ -11,10 +11,11 @@ import {
 } from "@nestjs/common";
 import {UserEntity} from "./models/entities/user.entity";
 import {LoginUserEntity} from "./models/entities/login-user.entity";
-import {PrismaService} from "../../helper/prisma.service";
+import {LONG_TRANSACTION, PrismaService} from "../../helper/prisma.service";
 import {Users} from "../../../../prisma/generated/client";
-import {ConfigKey} from "../../../../prisma/generated/enums";
+import {AuditOperation, ConfigKey} from "../../../../prisma/generated/enums";
 import {AuthService} from "../../auth/auth.service";
+import {AuditService} from "../../audit/audit.service";
 import argon2 from "argon2";
 import {isProduction} from "../../../common/helper/app-info";
 
@@ -26,6 +27,7 @@ export class UserService {
         private readonly prismaService: PrismaService,
         @Inject(forwardRef(() => AuthService))
         private readonly authService: AuthService,
+        private readonly audit: AuditService,
     ) {}
 
     static toUserEntity(user: Users): UserEntity {
@@ -67,18 +69,27 @@ export class UserService {
 
         try {
             // execute cleanup steps inside a single transaction
-            await this.prismaService.$transaction([
+            await this.prismaService.$transaction(async (tx) => {
                 // explicitly remove user settings (schema already has cascade but be explicit)
-                this.prismaService.userSettings.deleteMany({
+                await tx.userSettings.deleteMany({
                     where: {user_id: user.id},
-                }),
+                });
                 // remove instance owner config if set to this user
-                this.prismaService.config.deleteMany({
+                await tx.config.deleteMany({
                     where: {key: ConfigKey.INSTANCE_OWNER, value: user.id},
-                }),
+                });
+                await this.audit.recordSharesLost(tx, user.id);
                 // finally delete the user
-                this.prismaService.users.delete({where: {id: user.id}}),
-            ]);
+                const deleted = await tx.users.delete({where: {id: user.id}});
+                await this.audit.record(tx, {
+                    operation: AuditOperation.DELETE,
+                    action: "user.delete_self",
+                    entityType: "users",
+                    entityId: user.id,
+                    accountOwnerId: user.id,
+                });
+                await this.audit.anonymizeUser(tx, deleted);
+            }, LONG_TRANSACTION);
             this.logger.log(`actor=${user.id} action=user.deleteOwnAccount`);
         } catch (e) {
             this.logger.error("Failed to delete user account", e as any);
@@ -92,11 +103,7 @@ export class UserService {
             where: {username: newUsername},
         });
         if (existing && existing.id !== user.id) throw new ConflictException("Username or email already exists");
-        const updated = await this.prismaService.users.update({
-            where: {id: user.id},
-            data: {username: newUsername},
-        });
-        return UserService.toUserEntity(updated);
+        return this.updateIdentity("user.update_username", user, {username: newUsername});
     }
 
     async updateEmail(user: UserEntity, newEmail: string, currentPassword: string): Promise<UserEntity> {
@@ -105,11 +112,27 @@ export class UserService {
             where: {email: newEmail},
         });
         if (existing) throw new ConflictException("Username or email already exists");
-        const updated = await this.prismaService.users.update({
-            where: {id: user.id},
-            data: {email: newEmail},
+        return this.updateIdentity("user.update_email", user, {email: newEmail});
+    }
+
+    private async updateIdentity(
+        action: string,
+        before: UserEntity,
+        data: {username: string} | {email: string},
+    ): Promise<UserEntity> {
+        return this.prismaService.$transaction(async (tx) => {
+            const after = await tx.users.update({where: {id: before.id}, data});
+            await this.audit.record(tx, {
+                operation: AuditOperation.UPDATE,
+                action,
+                entityType: "users",
+                entityId: after.id,
+                accountOwnerId: after.id,
+                before: {id: before.id, username: before.username, email: before.email},
+                after: {id: after.id, username: after.username, email: after.email},
+            });
+            return UserService.toUserEntity(after);
         });
-        return UserService.toUserEntity(updated);
     }
 
     // public API: change password with current password verification.
@@ -122,6 +145,11 @@ export class UserService {
         const refreshed = await this.prismaService.users.findUniqueOrThrow({where: {id: updated.id}});
         const refreshedEntity = UserService.toUserEntity(refreshed);
         const token = await this.authService.generateToken(refreshedEntity);
+        await this.audit.event("user.change_password", {
+            entityType: "users",
+            entityId: user.id,
+            accountOwnerId: user.id,
+        });
         this.logger.log(`Password changed by user ${user.id}`);
         return new LoginUserEntity({user: refreshedEntity, token});
     }
@@ -141,6 +169,7 @@ export class UserService {
         const refreshed = await this.prismaService.users.findUniqueOrThrow({where: {id: updated.id}});
         const refreshedEntity = UserService.toUserEntity(refreshed);
         const token = await this.authService.generateToken(refreshedEntity);
+        await this.audit.event("user.set_password", {entityType: "users", entityId: user.id, accountOwnerId: user.id});
         this.logger.log(`actor=${user.id} action=user.setInitialPassword`);
         return new LoginUserEntity({user: refreshedEntity, token});
     }
@@ -155,6 +184,7 @@ export class UserService {
         if (!user) throw new NotFoundException("User not found");
         const updated = await this.persistPassword(userId, newPassword);
         await this.authService.invalidateTokens(updated);
+        await this.audit.event("user.reset_password", {entityType: "users", entityId: userId, accountOwnerId: userId});
         this.logger.log(`Password reset for user ${userId}`);
         return updated;
     }

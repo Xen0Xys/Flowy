@@ -11,7 +11,17 @@ import {Button} from "@/components/ui/button";
 import {Switch} from "@/components/ui/switch";
 import {Badge} from "@/components/ui/badge";
 import {Label} from "@/components/ui/label";
+import {Input} from "@/components/ui/input";
 import {Avatar, AvatarFallback} from "@/components/ui/avatar";
+import {
+    AlertDialog,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
     Combobox,
     ComboboxAnchor,
@@ -45,7 +55,7 @@ const authStore = useAuthStore();
 const {apiFetch} = useApi();
 const config = useRuntimeConfig();
 const {t, locale} = useI18n();
-const {copy} = useClipboard();
+const {copy} = useClipboard({legacy: true});
 
 const frontendVersion = computed(() => config.public.appVersion as string);
 const backendVersion = ref("...");
@@ -64,6 +74,13 @@ const publishedAtFormatted = computed(() => {
 const loading = ref(false);
 const registrationEnabled = ref(true);
 const savingRegistration = ref(false);
+
+const mcpEnabled = ref(false);
+/** `null` until the settings are loaded, or when loading failed. */
+const mcpAvailable = ref<boolean | null>(null);
+const mcpServerUrl = ref("");
+const savingMcp = ref(false);
+const mcpDisableDialogOpen = ref(false);
 
 const ownerId = ref("");
 const pendingOwnerId = ref<string | null>(null);
@@ -90,6 +107,9 @@ async function load() {
         const s = await userStore.getInstanceSettings();
         ownerId.value = s?.instanceOwner ?? "";
         registrationEnabled.value = !!s?.registrationEnabled;
+        mcpEnabled.value = !!s?.mcpEnabled;
+        mcpAvailable.value = !!s?.mcpAvailable;
+        mcpServerUrl.value = s?.mcpServerUrl ?? "";
 
         try {
             users.value = ((await userStore.listAdminUsers()) as AdminUser[]) ?? [];
@@ -120,6 +140,33 @@ async function onRegistrationChange(value: boolean) {
     } finally {
         savingRegistration.value = false;
     }
+}
+
+function onMcpChange(value: boolean) {
+    if (!value) {
+        mcpDisableDialogOpen.value = true;
+        return;
+    }
+    void saveMcp(true);
+}
+
+async function saveMcp(value: boolean) {
+    savingMcp.value = true;
+    try {
+        await apiFetch("/admin/instance/mcp_enabled", {method: "PATCH", body: {mcpEnabled: value}});
+        mcpEnabled.value = value;
+        mcpDisableDialogOpen.value = false;
+        toast.success(t("settings.instance.mcp.toasts.updated"));
+    } catch (err: any) {
+        toast.error(err?.data?.message ?? t("settings.instance.mcp.errors.update"));
+    } finally {
+        savingMcp.value = false;
+    }
+}
+
+async function copyMcpServerUrl() {
+    await copy(mcpServerUrl.value);
+    toast.success(t("settings.instance.mcp.toasts.urlCopied"));
 }
 
 function requestOwnerChange(value: AcceptableValue) {
@@ -248,6 +295,50 @@ async function copyVersions() {
 
             <Card>
                 <CardHeader>
+                    <CardTitle>{{ t("settings.instance.mcp.title") }}</CardTitle>
+                    <CardDescription>{{ t("settings.instance.mcp.description") }}</CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                    <div class="flex items-center justify-between gap-4">
+                        <Badge :variant="mcpEnabled ? 'default' : 'outline'">
+                            {{
+                                mcpEnabled
+                                    ? t("settings.instance.registrationOn")
+                                    : t("settings.instance.registrationOff")
+                            }}
+                        </Badge>
+                        <Switch
+                            :aria-label="t('settings.instance.mcp.enabled')"
+                            :disabled="savingMcp || loading || (!mcpAvailable && !mcpEnabled)"
+                            :model-value="mcpEnabled"
+                            @update:model-value="onMcpChange" />
+                    </div>
+                    <p v-if="mcpAvailable === false" class="text-muted-foreground text-sm">
+                        {{ t("settings.instance.mcp.unavailable") }}
+                    </p>
+                    <div v-else-if="mcpServerUrl" class="space-y-2">
+                        <Label for="instance-mcp-url">{{ t("settings.instance.mcp.serverUrl") }}</Label>
+                        <div class="flex items-center gap-2">
+                            <Input
+                                id="instance-mcp-url"
+                                :model-value="mcpServerUrl"
+                                class="font-mono text-xs"
+                                readonly />
+                            <Button
+                                :aria-label="t('settings.instance.mcp.copyUrl')"
+                                :title="t('settings.instance.mcp.copyUrl')"
+                                size="icon"
+                                variant="outline"
+                                @click="copyMcpServerUrl">
+                                <Icon class="size-4" name="iconoir:copy" />
+                            </Button>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
                     <CardTitle>{{ t("settings.instance.owner") }}</CardTitle>
                     <CardDescription>{{ t("settings.instance.ownerDescription") }}</CardDescription>
                 </CardHeader>
@@ -362,6 +453,23 @@ async function copyVersions() {
                 </CardContent>
             </Card>
         </div>
+
+        <AlertDialog
+            :open="mcpDisableDialogOpen"
+            @update:open="(open) => !open && !savingMcp && (mcpDisableDialogOpen = false)">
+            <AlertDialogContent>
+                <AlertDialogHeader>
+                    <AlertDialogTitle>{{ t("settings.instance.mcp.disableTitle") }}</AlertDialogTitle>
+                    <AlertDialogDescription>{{ t("settings.instance.mcp.disableDescription") }}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                    <AlertDialogCancel :disabled="savingMcp">{{ t("common.cancel") }}</AlertDialogCancel>
+                    <Button :disabled="savingMcp" variant="destructive" @click="saveMcp(false)">
+                        {{ savingMcp ? t("common.processing") : t("settings.instance.mcp.disableConfirm") }}
+                    </Button>
+                </AlertDialogFooter>
+            </AlertDialogContent>
+        </AlertDialog>
 
         <PasswordConfirmDialog
             :confirm-label="t('common.save')"

@@ -16,13 +16,17 @@ import {APP_FILTER, APP_GUARD, APP_INTERCEPTOR} from "@nestjs/core";
 import {AuthModule} from "./modules/auth/auth.module";
 import {MfaModule} from "./modules/auth/mfa/mfa.module";
 import {SsoModule} from "./modules/auth/sso/sso.module";
-import {AppThrottlerGuard} from "./common/guards/app-throttler.guard";
+import {AppThrottlerGuard, throttlerOptions} from "./common/guards/app-throttler.guard";
 import {PrismaExceptionFilter} from "./common/filters/prisma-exception.filter";
 import {ThrottlerModule} from "@nestjs/throttler";
 import {ScheduleModule} from "@nestjs/schedule";
 import {AppController} from "./app.controller";
 import {envSchema} from "./common/config/env.schema";
 import {JwtModule} from "@nestjs/jwt";
+import {AuditModule} from "./modules/audit/audit.module";
+import {RequestContextInterceptor} from "./common/interceptors/request-context.interceptor";
+import {OAuthModule} from "./modules/auth/oauth/oauth.module";
+import {FlowyMcpModule} from "./modules/mcp/flowy-mcp.module";
 
 @Module({
     imports: [
@@ -49,14 +53,14 @@ import {JwtModule} from "@nestjs/jwt";
         ScheduleModule.forRoot(),
         ThrottlerModule.forRootAsync({
             inject: [ConfigService],
-            useFactory: (config: ConfigService) => [
-                {
-                    ttl: config.getOrThrow<number>("THROTTLE_TTL_MS"),
-                    limit: config.getOrThrow<number>("THROTTLE_LIMIT"),
-                },
-            ],
+            useFactory: (config: ConfigService) =>
+                throttlerOptions(
+                    config.getOrThrow<number>("THROTTLE_TTL_MS"),
+                    config.getOrThrow<number>("THROTTLE_LIMIT"),
+                ),
         }),
         HelperModule,
+        AuditModule,
         UserModule,
         AuthModule,
         MfaModule,
@@ -71,12 +75,18 @@ import {JwtModule} from "@nestjs/jwt";
         BudgetModule,
         RecurringTransactionModule,
         ReportModule,
+        OAuthModule,
+        FlowyMcpModule,
     ],
     controllers: [AppController],
     providers: [
         {
             provide: APP_GUARD,
             useClass: AppThrottlerGuard,
+        },
+        {
+            provide: APP_INTERCEPTOR,
+            useClass: RequestContextInterceptor,
         },
         {
             provide: APP_INTERCEPTOR,

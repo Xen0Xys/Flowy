@@ -9,7 +9,7 @@
 7. PACKAGE MANAGERS — Do not mix npm/pnpm/yarn within the same workspace; `bun install` at repo root installs everything.
 8. MONOREPO LAYOUT — `web/` hosts the Nuxt frontend, `server/` contains the Nest backend, and shared configs live at root.
 9. WORKSPACES — The root `package.json` defines the `server` and `web` workspaces and `bunfig.toml` sets the hoisted linker; `bun install` at root installs both, `bun install --filter ./server` only one (Docker, CI).
-10. ENV FILES — Never commit .env artifacts; Prisma + Nest rely on `DATABASE_URL`, `APP_SECRET`, `APP_NAME`, and optionally `PREFIX`, `PORT`, `HOST`, `TRUST_PROXY`, `THROTTLE_TTL_MS`, `THROTTLE_LIMIT`. Every variable is validated at boot by `server/src/common/config/env.schema.ts`: add new ones there and to `server/.env.example`.
+10. ENV FILES — Never commit .env artifacts; Prisma + Nest rely on `DATABASE_URL`, `APP_SECRET`, `APP_NAME`, and optionally `PREFIX`, `PORT`, `HOST`, `TRUST_PROXY`, `THROTTLE_TTL_MS`, `THROTTLE_LIMIT`, `FRONTEND_URL` and `BACKEND_URL` (public URLs, required by SSO and MCP). Every variable is validated at boot by `server/src/common/config/env.schema.ts`: add new ones there and to `server/.env.example`.
 11. GIT HYGIENE — Keep commits focused per task; do not amend someone else’s commits.
 12. SECRET MATERIAL — Prisma migrations may expose private schema; double-check before sharing logs.
 13. ISSUE REPRODUCTION — Capture reproduction instructions in final summaries when triaging bugs.
@@ -29,7 +29,7 @@
 24. FRONTEND PREVIEW — `bun run preview` to serve the production build locally.
 25. FRONTEND GENERATE — `bun run generate` for static output; respects Nuxt route rules.
 26. FRONTEND PREPARE — `bun run postinstall` triggers `nuxt prepare` (already executed automatically; rerun if modules change).
-27. BACKEND DEV — From `server/`: `bun run dev` (Fastify host with hot reload).
+27. BACKEND DEV — From `server/`: `bun run dev` (Fastify host with hot reload); `bun run mcp:inspector` opens MCP Inspector.
 28. BACKEND BUILD — `bun run build` (invokes `bun build.ts`, output in `dist/`).
 29. TYPECHECK — `bun run typecheck` at root (scripts, server `tsc --noEmit`, web `nuxt typecheck` on Node). Run `bun run prisma:generate` in `server/` first.
 30. BACKEND START PROD — `bun run start:prod` (runs `prisma migrate deploy`, the idempotent seed, then `dist/app.js`; this is the Docker command).
@@ -49,8 +49,8 @@
 - `web/server/` — Nitro server endpoints and server-side plugins used by the frontend workspace.
 - `web/public/` and `web/i18n/` — Public static assets and locale resources.
 - `server/` — Nest Fastify workspace.
-- `server/src/modules/` — Domain modules (`accounting/`, `admin/`, `auth/`, `users/`, `helper/`).
-- `server/src/common/` — Shared backend building blocks (decorators, guards, middlewares, pipes).
+- `server/src/modules/` — Domain modules (`accounting/`, `admin/`, `audit/`, `auth/` (with `oauth/`), `mcp/`, `users/`, `helper/`).
+- `server/src/common/` — Shared backend building blocks (context, decorators, filters, guards, interceptors, middlewares, pipes).
 - `server/prisma/` — Prisma schema, generated client output, migrations, and seed scripts.
 - `server/tests/` — Backend test suite.
 - Root deployment files (`docker-compose*.yaml`, `DEPLOYMENT.md`) — Local, production, and Coolify deployment entry points.
@@ -101,7 +101,7 @@
 73. SERVICES — Keep services side-effect free beyond DB operations; use `PrismaService.withTx()` when participating in transactions.
 74. PRISMA SERVICE — Query logging is automatic; avoid noisy loops around Prisma operations to keep logs readable.
 75. ERROR STRATEGY — Translate invariants into `BadRequestException`, `ConflictException`, etc. Never leak raw database errors to clients.
-76. THROTTLING — Respect `ThrottlerModule` configuration (`THROTTLE_LIMIT` requests per `THROTTLE_TTL_MS`, 60/min by default; skipped when `NODE_ENV=test`). Client IPs come from `X-Forwarded-For` only with `TRUST_PROXY=true`. For higher-volume endpoints, override via `@SkipThrottle()` or custom options.
+76. THROTTLING — Respect `ThrottlerModule` configuration (`THROTTLE_LIMIT` requests per `THROTTLE_TTL_MS`, 60/min by default; skipped when `NODE_ENV=test`); `throttlerOptions()` adds a per-IP limit on `/mcp`. Client IPs come from `X-Forwarded-For` only with `TRUST_PROXY=true`. For higher-volume endpoints, override via `@SkipThrottle()` or custom options.
 77. SCHEDULING — `ScheduleModule` is available for cronjobs; prefer `@Cron` decorators inside dedicated services rather than controllers.
 78. AUTH — JWT module is globally configured; keep tokens signed with HS512 per `AppModule` to remain compatible.
 79. CORS — Restricted to `CORS_ORIGINS` (exact origins, also the CSRF trusted origins); configured in `configureApp`.
@@ -156,7 +156,7 @@
 
 111. HEALTH CHECK — `/health` (liveness, Docker healthcheck), `/health/ready` (database check) and `/version` are implemented; keep them unauthenticated and unthrottled.
 112. RATE LIMITS — Respect configured throttler; for open endpoints consider stronger limits or captcha.
-113. AUDIT — Log successful admin actions (user creation, config changes) at INFO level.
+113. AUDIT — Log successful admin actions (user creation, config changes) at INFO level. Every data change also goes to the audit trail: call `AuditService.record(tx, entry)` with the transaction client of the change, `before`/`after` as raw Prisma rows (column names) so it can be reverted by hand; security events use `AuditService.event()`; if an entry holds personal data, erase it in `AuditService.anonymizeUser()`. New features exposed to AI assistants get a tool in `server/src/modules/mcp/tools/` (`ReadTool`/`WriteTool`), and transaction labels go through `McpLabelPresenter`.
 
 ## PULL REQUEST EXPECTATIONS
 
@@ -204,5 +204,5 @@
 151. FEATURE TESTING — Validate every change you ship with the most relevant checks (focused unit tests, `bun run test`, `bun run typecheck`, manual UX walkthrough, `docker compose` smoke test, etc.) and mention those results in your summary.
 152. FRONTEND BUILD POLICY — Do not run `bun run build` in `web/` as a default post-change check; run it only when explicitly requested, for release prep, or when diagnosing build-specific issues.
 153. TEST REPORTING — If a required check cannot run, explain the reason, list the pending command(s), and note any manual validation performed.
-154. CONVENTIONAL COMMITS — Use Conventional Commits (https://www.conventionalcommits.org). Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`. Scope is optional but, when present, must be one of: `web`, `server`, `prisma`, `docker`, `ci`, `deps`, `docs`, `release`, `seed`, `security`, `i18n`, `auth`, `sso`, `mfa`, `users`, `admin`, `accounting`, `accounts`, `transactions`, `transfers`, `budgets`, `recurring`, `references`, `reports`, `updates`, `import`, `settings`, `onboarding`. Use `!` after the scope for breaking changes. Examples: `feat(sso): add OIDC callback`, `fix(reports): correct cash flow rounding`, `chore(deps): bump nuxt to 4.5.2`, `refactor(auth)!: replace jwt payload shape`. Existing gitmoji history stays as-is; the new convention applies to new commits only.
+154. CONVENTIONAL COMMITS — Use Conventional Commits (https://www.conventionalcommits.org). Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`. Scope is optional but, when present, must be one of: `web`, `server`, `prisma`, `docker`, `ci`, `deps`, `docs`, `release`, `seed`, `security`, `i18n`, `auth`, `sso`, `mfa`, `users`, `admin`, `accounting`, `accounts`, `transactions`, `transfers`, `budgets`, `recurring`, `references`, `reports`, `updates`, `import`, `settings`, `onboarding`, `mcp`, `oauth`, `audit`. Use `!` after the scope for breaking changes. Examples: `feat(sso): add OIDC callback`, `fix(reports): correct cash flow rounding`, `chore(deps): bump nuxt to 4.5.2`, `refactor(auth)!: replace jwt payload shape`. Existing gitmoji history stays as-is; the new convention applies to new commits only.
 155. COMMIT FORMAT — Use `type(scope)?: subject` with subject in imperative mood and 100 chars max (Angular convention). Keep each commit focused on a single concern. commitlint (`.commitlintrc.json`) enforces it in the local `commit-msg` hook (installed by `bun install`), the `commit-lint` CI job and the `PR Title` check. semantic-release derives versions from these commits (betas from `next`, draft stable releases from `main`): never bump `version` by hand; use `git commit --no-verify` only in emergencies.

@@ -16,6 +16,7 @@ import MfaDisableDialog from "@/components/settings/mfa/MfaDisableDialog.vue";
 import MfaBackupCodesDialog from "@/components/settings/mfa/MfaBackupCodesDialog.vue";
 import PasskeyList from "@/components/settings/mfa/PasskeyList.vue";
 import LinkedAccountsSection from "@/components/settings/user/LinkedAccountsSection.vue";
+import SignOutEverywhere from "@/components/settings/user/SignOutEverywhere.vue";
 import {useMfa, type MfaFactorsResponse} from "@/composables/useMfa";
 import {useApi} from "@/composables/useApi";
 import {toast} from "vue-sonner";
@@ -490,6 +491,9 @@ watch(locale, async () => {
                                             </span>
                                             <span v-else>{{ t("profile.updating") }}</span>
                                         </Button>
+                                    </div>
+                                    <div class="border-border/60 border-t pt-4">
+                                        <SignOutEverywhere />
                                     </div>
                                 </CardContent>
                             </Card>
