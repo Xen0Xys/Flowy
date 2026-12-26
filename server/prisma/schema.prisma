@@ -85,7 +85,7 @@ model OAuthClients {
   requests            OAuthAuthorizationRequests[]
   codes               OAuthAuthorizationCodes[]
 
-  @@index([kind, created_at])
+  @@index([created_at])
   @@map("oauth_clients")
 }
 
@@ -200,6 +200,7 @@ model AuditLogs {
   @@index([actor_user_id, created_at(sort: Desc)])
   @@index([account_id, created_at(sort: Desc)])
   @@index([account_owner_id, created_at(sort: Desc)])
+  @@index([entity_type, entity_id])
   @@index([correlation_id])
   @@index([operation, created_at])
   @@index([created_at(sort: Desc)])
