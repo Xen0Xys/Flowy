@@ -40,6 +40,7 @@ CREATE TABLE "oauth_clients" (
     "logo_uri" VARCHAR(512),
     "redirect_uris" TEXT[],
     "metadata_fetched_at" TIMESTAMP(3),
+    "authorized_at" TIMESTAMP(3),
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
 
@@ -137,7 +138,7 @@ CREATE INDEX "user_mcp_accounts_account_id_idx" ON "user_mcp_accounts"("account_
 CREATE UNIQUE INDEX "oauth_clients_client_id_key" ON "oauth_clients"("client_id");
 
 -- CreateIndex
-CREATE INDEX "oauth_clients_kind_created_at_idx" ON "oauth_clients"("kind", "created_at");
+CREATE INDEX "oauth_clients_created_at_idx" ON "oauth_clients"("created_at");
 
 -- CreateIndex
 CREATE INDEX "oauth_authorization_requests_expires_at_idx" ON "oauth_authorization_requests"("expires_at");
@@ -168,6 +169,9 @@ CREATE INDEX "audit_logs_account_id_created_at_idx" ON "audit_logs"("account_id"
 
 -- CreateIndex
 CREATE INDEX "audit_logs_account_owner_id_created_at_idx" ON "audit_logs"("account_owner_id", "created_at" DESC);
+
+-- CreateIndex
+CREATE INDEX "audit_logs_entity_type_entity_id_idx" ON "audit_logs"("entity_type", "entity_id");
 
 -- CreateIndex
 CREATE INDEX "audit_logs_correlation_id_idx" ON "audit_logs"("correlation_id");
