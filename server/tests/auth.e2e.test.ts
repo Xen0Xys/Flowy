@@ -56,6 +56,16 @@ describe("AuthController (e2e)", () => {
         expect(typeof response.body.token).toBe("string");
     });
 
+    test("accepts simultaneous first registrations, with a single instance owner", async () => {
+        await prisma.config.deleteMany({where: {key: ConfigKey.INSTANCE_OWNER}});
+        const responses = await Promise.all(
+            Array.from({length: 4}, () => agent.post("/auth/register").send(buildRegisterPayload())),
+        );
+        expect(responses.map((response) => response.status)).toEqual([201, 201, 201, 201]);
+        const owner = await prisma.config.findUniqueOrThrow({where: {key: ConfigKey.INSTANCE_OWNER}});
+        expect(responses.map((response) => response.body.user.id)).toContain(owner.value);
+    });
+
     test("rejects duplicate email during registration", async () => {
         const payload = buildRegisterPayload();
 

@@ -75,10 +75,10 @@ export class AuthService {
                     jwt_id: crypto.randomBytes(16).toString("hex"),
                 },
             });
-            await tx.config.upsert({
-                where: {key: ConfigKey.INSTANCE_OWNER},
-                update: {},
-                create: {key: ConfigKey.INSTANCE_OWNER, value: created.id},
+            // Not an upsert: it fails when several people register at once on a new instance.
+            await tx.config.createMany({
+                data: {key: ConfigKey.INSTANCE_OWNER, value: created.id},
+                skipDuplicates: true,
             });
             await this.audit.record(tx, registrationAudit(created));
             return created;

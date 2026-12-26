@@ -338,10 +338,9 @@ export class SsoService {
                         last_login_at: new Date(),
                     },
                 });
-                await tx.config.upsert({
-                    where: {key: ConfigKey.INSTANCE_OWNER},
-                    update: {},
-                    create: {key: ConfigKey.INSTANCE_OWNER, value: newUser.id},
+                await tx.config.createMany({
+                    data: {key: ConfigKey.INSTANCE_OWNER, value: newUser.id},
+                    skipDuplicates: true,
                 });
                 await this.audit.record(tx, registrationAudit(newUser, {provider: provider.slug}));
                 return newUser;
