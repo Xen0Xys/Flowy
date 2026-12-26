@@ -28,7 +28,7 @@ export class AccountAccessService {
         return this.filterToScope([accountId], (id) => id).length === 1;
     }
 
-    async getAccessLevel(user: UserEntity, accountId: string, tx?: TxClient): Promise<AccessLevel | null> {
+    async getAccessLevel(user: Pick<UserEntity, "id">, accountId: string, tx?: TxClient): Promise<AccessLevel | null> {
         if (!this.inScope(accountId)) return null;
         const prisma = this.prismaService.withTx(tx);
         const account = await prisma.accounts.findUnique({

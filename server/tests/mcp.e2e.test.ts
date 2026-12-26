@@ -526,6 +526,34 @@ describe("MCP server (e2e)", () => {
         expect(entry.metadata).toMatchObject({input: {accountId: account.id}});
     });
 
+    test("does not journal under its owner the read of an account out of reach", async () => {
+        const owner = await setup();
+        const {client, user, account} = await setup();
+        const accountId = owner.account.id;
+        const read = async () => {
+            await prisma.auditLogs.deleteMany();
+            const {data} = await call(client, "search_transactions", {accountId});
+            expect(data.items).toEqual([]);
+            return prisma.auditLogs.findFirstOrThrow({where: {operation: "READ"}});
+        };
+
+        const stranger = await read();
+        expect(stranger).toMatchObject({account_id: null, account_owner_id: null, actor_user_id: user.user.id});
+
+        // Shared with the user, but left out of what they expose to MCP clients.
+        await prisma.accountShares.create({
+            data: {account_id: accountId, shared_with_id: user.user.id, permission: "READ"},
+        });
+        await enableUserMcp(server, user.token, {accountScope: "SELECTED", accountIds: [account.id]});
+        expect(await read()).toMatchObject({account_id: null, account_owner_id: null});
+
+        await enableUserMcp(server, user.token, {accountScope: "ALL"});
+        await prisma.auditLogs.deleteMany();
+        await call(client, "search_transactions", {accountId});
+        const allowed = await prisma.auditLogs.findFirstOrThrow({where: {operation: "READ"}});
+        expect(allowed).toMatchObject({account_id: accountId, account_owner_id: owner.user.user.id});
+    });
+
     test("exposes the settings to the web app", async () => {
         const user: RegisteredUser = await registerUser(server);
         const response = await request(server).get("/mcp/settings").set("Authorization", `Bearer ${user.token}`);
