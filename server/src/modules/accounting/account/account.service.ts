@@ -234,8 +234,11 @@ export class AccountService implements OnModuleInit {
             });
             const shares = await tx.accountShares.findMany({where: {account_id: accountId}});
             const recurring = await tx.recurringTransactions.findMany({where: {account_id: accountId}});
+            const executions = await tx.recurringTransactionExecutions.findMany({
+                where: {recurring_transaction: {account_id: accountId}},
+            });
             const budgetLinks = await tx.budgetAccounts.findMany({where: {account_id: accountId}});
-            await tx.accounts.delete({where: {id: accountId}});
+            const deleted = await tx.accounts.delete({where: {id: accountId}});
             // Scope to the caller: only sweep the caller's own budgets that lost
             // their entire account scope. A DB-wide `none: {}` would delete
             // orphan budgets across every tenant.
@@ -245,8 +248,8 @@ export class AccountService implements OnModuleInit {
             });
             await tx.budgets.deleteMany({where: {id: {in: orphanBudgets.map((budget) => budget.id)}}});
             await this.audit.record(tx, {
-                ...accountAudit(AuditOperation.DELETE, "account.delete", account, null),
-                metadata: {transactions, transfers, shares, recurring, budgetLinks, orphanBudgets},
+                ...accountAudit(AuditOperation.DELETE, "account.delete", deleted, null),
+                metadata: {transactions, transfers, shares, recurring, executions, budgetLinks, orphanBudgets},
             });
         });
     }

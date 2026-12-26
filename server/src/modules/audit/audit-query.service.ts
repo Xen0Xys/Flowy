@@ -5,6 +5,14 @@ import {UserEntity} from "../users/user/models/entities/user.entity";
 import {AdminListAuditLogsDto, ListAuditLogsDto} from "./models/dto/list-audit-logs.dto";
 import {AuditLogEntity, AuditLogPageEntity} from "./models/entities/audit-log.entity";
 
+/** `account.delete` keeps the whole history of the account, megabytes at times: list how many rows it holds. */
+function listedMetadata(row: AuditLogs): unknown {
+    if (row.action !== "account.delete" || !row.metadata) return row.metadata;
+    return Object.fromEntries(
+        Object.entries(row.metadata).map(([key, value]) => [key, Array.isArray(value) ? value.length : value]),
+    );
+}
+
 @Injectable()
 export class AuditQueryService {
     constructor(private readonly prisma: PrismaService) {}
@@ -111,7 +119,7 @@ export class AuditQueryService {
             accountName: row.account_id ? (names.get(row.account_id) ?? null) : null,
             before: row.before,
             after: row.after,
-            metadata: row.metadata,
+            metadata: listedMetadata(row),
             ...(includeNetwork ? {ip: row.ip, userAgent: row.user_agent} : {}),
         });
     }
