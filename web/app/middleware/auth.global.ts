@@ -49,7 +49,11 @@ export default defineNuxtRouteMiddleware(async (to) => {
         }
     } catch {
         authStore.logout();
-        if (import.meta.client && to.path === OAUTH_CONSENT_PATH) rememberOAuthReturn(to.fullPath);
+        if (to.path === OAUTH_CONSENT_PATH) {
+            // Same as above: only the browser can save the request id.
+            if (import.meta.server) return;
+            rememberOAuthReturn(to.fullPath);
+        }
         return navigateTo("/auth/login");
     }
 
