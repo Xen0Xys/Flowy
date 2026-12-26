@@ -11,6 +11,7 @@ import {
     errorStatus,
     MCP_WRITE_SCOPE,
     useMcp,
+    verifiedClientHost,
     type McpSettings,
     type OAuthAuthorizationRequest,
 } from "~/composables/useMcp";
@@ -43,6 +44,7 @@ const redirecting = ref(false);
 
 const writeRequested = computed(() => request.value?.scopes.includes(MCP_WRITE_SCOPE) ?? false);
 const writeGranted = computed(() => writeRequested.value && (request.value?.writeEnabled ?? false));
+const clientHost = computed(() => (request.value ? verifiedClientHost(request.value) : null));
 const labelMode = computed(() => settings.value?.labelMode ?? "MASKED");
 const clientInitial = computed(() => (request.value?.clientName.trim()[0] ?? "?").toUpperCase());
 
@@ -195,8 +197,11 @@ async function switchAccount() {
                     <h1 class="font-heading text-xl font-semibold tracking-tight">
                         {{ t("oauthConsent.title", {client: request.clientName}) }}
                     </h1>
+                    <span v-if="clientHost" class="text-muted-foreground font-mono text-xs break-all">
+                        {{ clientHost }}
+                    </span>
                     <a
-                        v-if="request.clientUri"
+                        v-else-if="request.clientUri"
                         :href="request.clientUri"
                         class="text-primary truncate text-xs underline-offset-4 hover:underline"
                         rel="noopener noreferrer nofollow"
@@ -293,8 +298,12 @@ async function switchAccount() {
             <div class="border-border/60 flex flex-col gap-1 rounded-lg border p-3 text-xs">
                 <span class="text-muted-foreground">{{ t("oauthConsent.redirectTo") }}</span>
                 <span class="font-mono text-sm break-all">{{ request.redirectHost }}</span>
-                <span v-if="request.clientKind === 'DYNAMIC'" class="text-muted-foreground pt-1">
-                    {{ t("oauthConsent.unverifiedClient") }}
+                <span class="text-muted-foreground pt-1">
+                    {{
+                        clientHost
+                            ? t("oauthConsent.selfDeclaredClient", {host: clientHost})
+                            : t("oauthConsent.unverifiedClient")
+                    }}
                 </span>
             </div>
 

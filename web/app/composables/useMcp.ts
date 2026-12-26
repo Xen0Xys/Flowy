@@ -48,6 +48,15 @@ export type OAuthAuthorizationRequest = {
 
 export const MCP_WRITE_SCOPE = "flowy:write";
 
+/**
+ * Host publishing the metadata of a client identified by a URL: the only thing Flowy checked about
+ * it. Every client writes its own name, logo and site.
+ */
+export function verifiedClientHost(client: Pick<OAuthGrant, "clientId" | "clientKind">): string | null {
+    if (client.clientKind !== "METADATA_DOCUMENT" || !URL.canParse(client.clientId)) return null;
+    return new URL(client.clientId).host;
+}
+
 function extractErrorMessage(err: unknown, fallback: string): string {
     const data = (err as {data?: {message?: string}} | null)?.data;
     if (data?.message) return data.message;

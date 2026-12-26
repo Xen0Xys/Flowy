@@ -2017,6 +2017,7 @@
         "backToFlowy": "Back to Flowy",
         "redirectTo": "You will be sent back to",
         "unverifiedClient": "This application registered itself: only continue if you started this connection.",
+        "selfDeclaredClient": "This application is published by {host}, which chose its name and logo: only continue if you trust that site and started this connection.",
         "deny": "Deny",
         "approve": "Authorize",
         "signedInAs": "Signed in as {user}.",

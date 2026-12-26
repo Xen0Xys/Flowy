@@ -28,6 +28,7 @@ import AccountSharedBadge from "@/components/accounts/AccountSharedBadge.vue";
 import {
     MCP_WRITE_SCOPE,
     useMcp,
+    verifiedClientHost,
     type McpAccountScope,
     type McpLabelMode,
     type McpSettings,
@@ -449,8 +450,10 @@ async function confirmRevoke() {
                                             {{ t("mcp.scopes.write") }}
                                         </Badge>
                                     </div>
-                                    <p v-if="grant.clientUri" class="text-muted-foreground truncate text-xs">
-                                        {{ grant.clientUri }}
+                                    <p
+                                        v-if="verifiedClientHost(grant) ?? grant.clientUri"
+                                        class="text-muted-foreground truncate text-xs">
+                                        {{ verifiedClientHost(grant) ?? grant.clientUri }}
                                     </p>
                                     <p class="text-muted-foreground text-xs">
                                         {{ t("mcp.clients.lastUsed", {date: formatDate(grant.lastUsedAt)}) }}
