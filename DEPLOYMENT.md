@@ -281,7 +281,9 @@ Flowy exposes a [Model Context Protocol](https://modelcontextprotocol.io) server
 | OAuth endpoints                                                 | `$BACKEND_URL/oauth/{authorize,token,register,revoke}`                     |
 | Consent page                                                    | `$FRONTEND_URL/oauth/consent`                                              |
 
-Flowy is its own OAuth 2.1 authorization server for MCP clients: authorization code with PKCE (S256), RFC 8707 resource indicators, Client ID Metadata Documents and Dynamic Client Registration, opaque access tokens (1 h) and rotating refresh tokens (30 days). No client secret is involved. Changing a password, signing out of every session, changing MFA factors or turning MCP off for the user revokes their MCP connections; turning it off for the instance revokes all of them.
+Flowy is its own OAuth 2.1 authorization server for MCP clients: authorization code with PKCE (S256), RFC 8707 resource indicators, Client ID Metadata Documents and Dynamic Client Registration, opaque access tokens (1 h) and rotating refresh tokens (30 days). No client secret is involved. Changing a password, signing out all devices, turning MFA on or off (or having it reset) or turning MCP off for the user revokes their MCP connections; turning it off for the instance revokes all of them. Signing in on another device revokes nothing.
+
+Limits that follow from the user's choices: unless labels are `FULL`, a client can neither read nor set the keywords of categories and merchants; when only some accounts are exposed, it cannot create an account nor delete a category or a merchant, which other accounts may use.
 
 **Reverse proxy with a prefix**: the `.well-known` documents sit at the root of the backend origin, outside the prefix. When the API is served under `/api` on the frontend domain, forward `/.well-known/oauth-*` to the backend as well, for example with Caddy:
 
@@ -302,7 +304,9 @@ These routes, `/oauth/token`, `/oauth/register`, `/oauth/revoke` and `/mcp` answ
 
 ### 2.5 Audit trail
 
-Every change (web, MCP or scheduled job) and every security event (login, MFA, SSO linking, password, MCP authorization) is journaled in the `audit_logs` table, with the source, the actor, the MCP client if any, and the full rows before and after the change. MCP reads are journaled too. Users see their own actions and those on their accounts (**Activity**, `/settings/user/activity`); the instance owner sees everything (**Audit log**, `/settings/admin/audit`). Reads are kept 6 months, everything else 1 year, purged daily at 3 AM.
+Every change (web, MCP or scheduled job) and every security event (login, failed login of an existing account, MFA, SSO linking, password, MCP authorization) is journaled in the `audit_logs` table, with the source, the actor, the MCP client if any, and the full rows before and after the change. MCP reads are journaled too. Users see their own actions and those on their accounts (**Activity**, `/settings/user/activity`); the instance owner sees everything (**Audit log**, `/settings/admin/audit`). Reads are kept 6 months, everything else 1 year, purged daily at 3 AM.
+
+Deleting a user anonymizes the journal: their name, email addresses, IP addresses and browsers are erased, only their id stays. Entries about their accounts and transactions keep their content until they expire.
 
 There is no rollback button, but `before` and `after` hold the raw rows with their column names, so a change can be reverted by hand. Every entry of one request shares a `correlation_id`:
 

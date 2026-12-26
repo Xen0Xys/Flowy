@@ -156,7 +156,7 @@
 
 111. HEALTH CHECK — `/health` (liveness, Docker healthcheck), `/health/ready` (database check) and `/version` are implemented; keep them unauthenticated and unthrottled.
 112. RATE LIMITS — Respect configured throttler; for open endpoints consider stronger limits or captcha.
-113. AUDIT — Log successful admin actions (user creation, config changes) at INFO level. Every data change also goes to the audit trail: call `AuditService.record(tx, entry)` with the transaction client of the change, `before`/`after` as raw Prisma rows (column names) so it can be reverted by hand; security events use `AuditService.event()`. New features exposed to AI assistants get a tool in `server/src/modules/mcp/tools/` (`ReadTool`/`WriteTool`), and transaction labels go through `McpLabelPresenter`.
+113. AUDIT — Log successful admin actions (user creation, config changes) at INFO level. Every data change also goes to the audit trail: call `AuditService.record(tx, entry)` with the transaction client of the change, `before`/`after` as raw Prisma rows (column names) so it can be reverted by hand; security events use `AuditService.event()`; if an entry holds personal data, erase it in `AuditService.anonymizeUser()`. New features exposed to AI assistants get a tool in `server/src/modules/mcp/tools/` (`ReadTool`/`WriteTool`), and transaction labels go through `McpLabelPresenter`.
 
 ## PULL REQUEST EXPECTATIONS
 
