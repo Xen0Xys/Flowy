@@ -219,6 +219,11 @@ describe("AuthController (e2e)", () => {
         });
         expect(relogin.status).toBe(201);
         expect(typeof relogin.body.token).toBe("string");
+
+        const entry = await prisma.auditLogs.findFirstOrThrow({
+            where: {action: "auth.logout_all", entity_id: register.body.user.id},
+        });
+        expect(entry.actor_user_id).toBe(register.body.user.id);
     });
 
     test("rejects logout/all without token", async () => {

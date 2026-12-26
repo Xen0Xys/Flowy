@@ -615,6 +615,15 @@
         "currentPassword": "Mot de passe actuel",
         "newPassword": "Nouveau mot de passe",
         "changePasswordButton": "Changer le mot de passe",
+        "signOutEverywhere": {
+            "title": "Appareils connectés",
+            "description": "Déconnecte tous vos appareils, celui-ci compris, ainsi que vos assistants IA.",
+            "button": "Déconnecter tous les appareils",
+            "confirmTitle": "Déconnecter tous les appareils ?",
+            "confirmDescription": "Vous devrez vous reconnecter sur chaque appareil, celui-ci compris, et autoriser de nouveau vos assistants IA.",
+            "done": "Tous les appareils sont déconnectés",
+            "failed": "Échec de la déconnexion des appareils"
+        },
         "setPasswordButton": "Définir le mot de passe",
         "updating": "Mise à jour...",
         "dangerZone": "Zone de danger",
@@ -1954,6 +1963,7 @@
             },
             "auth": {
                 "login": "Connexion",
+                "logout_all": "Tous les appareils déconnectés",
                 "login_failed": "Échec de connexion : mot de passe incorrect",
                 "mfa_challenge": "Mot de passe accepté, second facteur demandé",
                 "mfa_failed": "Échec de connexion : second facteur refusé",

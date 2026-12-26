@@ -158,6 +158,15 @@ export class AuthService {
         });
     }
 
+    async signOutEverywhere(user: UserEntity): Promise<void> {
+        await this.invalidateTokens(user);
+        await this.audit.event("auth.logout_all", {
+            entityType: "users",
+            entityId: user.id,
+            accountOwnerId: user.id,
+        });
+    }
+
     /** Ends every session of the user, including the ones handed to MCP clients. */
     async invalidateTokens(user: UserEntity): Promise<void> {
         await this.prismaService.$transaction([

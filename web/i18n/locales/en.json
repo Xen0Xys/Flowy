@@ -615,6 +615,15 @@
         "currentPassword": "Current password",
         "newPassword": "New password",
         "changePasswordButton": "Change password",
+        "signOutEverywhere": {
+            "title": "Signed-in devices",
+            "description": "Signs out all your devices, this one included, and disconnects your AI assistants.",
+            "button": "Sign out all devices",
+            "confirmTitle": "Sign out all devices?",
+            "confirmDescription": "You will have to sign in again on each device, this one included, and authorize your AI assistants again.",
+            "done": "All devices are signed out",
+            "failed": "Failed to sign out the devices"
+        },
         "setPasswordButton": "Set password",
         "updating": "Updating...",
         "dangerZone": "Danger zone",
@@ -1954,6 +1963,7 @@
             },
             "auth": {
                 "login": "Signed in",
+                "logout_all": "All devices signed out",
                 "login_failed": "Sign-in failed: wrong password",
                 "mfa_challenge": "Password accepted, second factor requested",
                 "mfa_failed": "Sign-in failed: second factor rejected",
