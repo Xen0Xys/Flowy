@@ -110,8 +110,9 @@ async function load() {
     }
 }
 
-watch([source, operation, accountId, actorUserId, dateRange], () => {
-    if (dateRange.value?.start && !dateRange.value.end) return;
+watch([source, operation, accountId, actorUserId, dateRange], ([, , , , range], [, , , , previousRange]) => {
+    // The end of the range is still being picked.
+    if (range !== previousRange && range?.start && !range.end) return;
     if (page.value !== 1) page.value = 1;
     else void load();
 });
@@ -120,7 +121,7 @@ watch(page, () => void load());
 
 onMounted(async () => {
     await load();
-    if (!accountStore.hasFetched) {
+    if (!props.showUserFilter && !accountStore.hasFetched) {
         try {
             await accountStore.fetchAccounts();
         } catch {
