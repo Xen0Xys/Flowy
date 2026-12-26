@@ -4,7 +4,7 @@ import {z} from "zod";
 import {RecurrenceFrequency} from "../../../../prisma/generated/enums";
 import {RecurringTransactionService} from "../../accounting/recurring-transaction/recurring-transaction.service";
 import {McpCallerService} from "../mcp-caller.service";
-import {money, pagination, ReadTool, uuid, WriteTool} from "./mcp-tool.decorators";
+import {assertLabelsRevealed, money, pagination, ReadTool, uuid, WriteTool} from "./mcp-tool.decorators";
 
 const MONTH_BASED = new Set<RecurrenceFrequency>([
     RecurrenceFrequency.BIMONTHLY,
@@ -143,6 +143,8 @@ export class RecurringTools {
     )
     async update(input: z.infer<typeof updateInput>, context: McpContext) {
         const caller = await this.callers.resolve(context);
+        // Out of FULL mode the client reads the merchant name there, and could write it back.
+        if (input.name !== undefined) assertLabelsRevealed(caller, "Changing the name");
         const {recurringTransactionId, ...dto} = input;
         return caller.labels.recurring(await this.recurring.update(caller.user, recurringTransactionId, dto));
     }

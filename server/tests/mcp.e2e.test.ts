@@ -193,6 +193,31 @@ describe("MCP server (e2e)", () => {
             expect(stored.keywords).toEqual(["GROCER"]);
         });
 
+        test("refuses to overwrite labels the client cannot see", async () => {
+            const {client, account} = await setup({writeEnabled: true});
+            const {data} = await call(client, "search_transactions", {accountId: account.id, type: "expense"});
+            const transactionId = data.items[0].id;
+            const refused = await call(client, "update_transaction", {transactionId, description: "Grocer"});
+            expect(refused.isError).toBe(true);
+            expect((await call(client, "update_transaction", {transactionId, inBudget: false})).isError).toBe(false);
+            const stored = await prisma.transactions.findUniqueOrThrow({where: {id: transactionId}});
+            expect(stored).toMatchObject({description: "CB GROCER 1234 PARIS card 4970", in_budget: false});
+
+            const recurring = await call(client, "create_recurring_transaction", {
+                accountId: account.id,
+                name: "Rent to M. Dupont",
+                amount: -800,
+                frequency: "MONTHLY",
+                dayOfMonth: 5,
+                timezone: "Europe/Paris",
+            });
+            const recurringTransactionId = recurring.data.id;
+            const update = (args: object) =>
+                call(client, "update_recurring_transaction", {recurringTransactionId, ...args});
+            expect((await update({name: "Housing"})).isError).toBe(true);
+            expect((await update({amount: -810})).isError).toBe(false);
+        });
+
         test("NONE leaves labels out", async () => {
             const {client} = await setup({labelMode: "NONE"});
             const {data} = await call(client, "search_transactions");

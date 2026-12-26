@@ -154,6 +154,8 @@ export class TransactionTools {
     )
     async update(input: z.infer<typeof updateInput>, context: McpContext) {
         const caller = await this.callers.resolve(context);
+        // Out of FULL mode the client reads the merchant name there, and could write it back.
+        if (input.description !== undefined) assertLabelsRevealed(caller, "Changing the label");
         const {transactionId, ...dto} = input;
         return caller.labels.transaction(await this.transactions.updateTransaction(caller.user, transactionId, dto));
     }
