@@ -53,6 +53,7 @@ const grantsLoading = ref(false);
 
 const selectedAccountIds = ref<string[]>([]);
 const savingAccounts = ref(false);
+const accountsFailed = ref(false);
 
 const disableDialogOpen = ref(false);
 const grantToRevoke = ref<OAuthGrant | null>(null);
@@ -101,7 +102,8 @@ async function loadGrants() {
     }
 }
 
-onMounted(async () => {
+async function loadSettings() {
+    loading.value = true;
     try {
         applySettings(await mcp.getSettings());
     } catch {
@@ -109,14 +111,21 @@ onMounted(async () => {
     } finally {
         loading.value = false;
     }
-    await loadGrants();
-    if (!accountStore.hasFetched) {
-        try {
-            await accountStore.fetchAccounts();
-        } catch {
-            // The account checklist stays empty.
-        }
+}
+
+async function loadAccounts() {
+    accountsFailed.value = false;
+    try {
+        await accountStore.fetchAccounts();
+    } catch {
+        accountsFailed.value = true;
     }
+}
+
+onMounted(async () => {
+    await loadSettings();
+    await loadGrants();
+    if (!accountStore.hasFetched) await loadAccounts();
 });
 
 async function save(payload: McpSettingsUpdate): Promise<boolean> {
@@ -392,7 +401,19 @@ async function confirmRevoke() {
                                     </Label>
                                 </li>
                             </ul>
-                            <p v-else class="text-muted-foreground text-sm">{{ t("mcp.accounts.none") }}</p>
+                            <p v-else-if="accountStore.hasFetched" class="text-muted-foreground text-sm">
+                                {{ t("mcp.accounts.none") }}
+                            </p>
+                            <div
+                                v-else-if="accountsFailed"
+                                class="text-muted-foreground flex items-center justify-between gap-3 text-sm"
+                                role="alert">
+                                {{ t("account.store.errors.fetchAccounts") }}
+                                <Button size="sm" variant="outline" @click="loadAccounts">
+                                    {{ t("common.retry") }}
+                                </Button>
+                            </div>
+                            <Skeleton v-else class="h-12 w-full" />
                             <div class="flex items-center justify-between gap-2">
                                 <span class="text-muted-foreground text-xs">
                                     {{ t("mcp.accounts.selectedCount", selectedAccountIds.length) }}
@@ -474,6 +495,14 @@ async function confirmRevoke() {
                     </CardContent>
                 </Card>
             </template>
+
+            <div
+                v-else
+                class="border-border/60 text-muted-foreground flex flex-col items-center gap-3 rounded-lg border border-dashed py-12 text-center text-sm"
+                role="alert">
+                {{ t("mcp.errors.load") }}
+                <Button size="sm" variant="outline" @click="loadSettings">{{ t("common.retry") }}</Button>
+            </div>
         </div>
 
         <AlertDialog :open="disableDialogOpen" @update:open="(open) => !open && !saving && (disableDialogOpen = false)">

@@ -46,7 +46,7 @@ const {apiFetch} = useApi();
 const accountStore = useAccountStore();
 const {t, te, locale} = useI18n();
 
-const loading = ref(false);
+const loading = ref(true);
 const failed = ref(false);
 let latestRequestId = 0;
 const page = ref(1);
@@ -235,7 +235,8 @@ function changesOf(entry: AuditLog) {
                 </SelectContent>
             </Select>
 
-            <Select v-model="accountId">
+            <!-- The store only knows the accounts of the signed-in user, not the ones of the whole instance. -->
+            <Select v-if="!showUserFilter" v-model="accountId">
                 <SelectTrigger :aria-label="t('audit.filters.account')" class="w-44">
                     <SelectValue :placeholder="t('audit.filters.account')" />
                 </SelectTrigger>

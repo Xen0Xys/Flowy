@@ -76,7 +76,8 @@ const registrationEnabled = ref(true);
 const savingRegistration = ref(false);
 
 const mcpEnabled = ref(false);
-const mcpAvailable = ref(false);
+/** `null` until the settings are loaded, or when loading failed. */
+const mcpAvailable = ref<boolean | null>(null);
 const mcpServerUrl = ref("");
 const savingMcp = ref(false);
 const mcpDisableDialogOpen = ref(false);
@@ -312,7 +313,7 @@ async function copyVersions() {
                             :model-value="mcpEnabled"
                             @update:model-value="onMcpChange" />
                     </div>
-                    <p v-if="!mcpAvailable && !loading" class="text-muted-foreground text-sm">
+                    <p v-if="mcpAvailable === false" class="text-muted-foreground text-sm">
                         {{ t("settings.instance.mcp.unavailable") }}
                     </p>
                     <div v-else-if="mcpServerUrl" class="space-y-2">
