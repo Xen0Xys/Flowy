@@ -47,6 +47,8 @@ const accountStore = useAccountStore();
 const {t, te, locale} = useI18n();
 
 const loading = ref(false);
+const failed = ref(false);
+let latestRequestId = 0;
 const page = ref(1);
 const result = ref<AuditLogPage | null>(null);
 const expanded = ref<Set<string>>(new Set());
@@ -90,14 +92,21 @@ function buildQuery(): Record<string, string | number> {
 }
 
 async function load() {
+    // The filters stay usable while loading: only the latest request may write the list.
+    const requestId = ++latestRequestId;
     loading.value = true;
     try {
-        result.value = await apiFetch<AuditLogPage>(props.endpoint, {query: buildQuery()});
+        const next = await apiFetch<AuditLogPage>(props.endpoint, {query: buildQuery()});
+        if (requestId !== latestRequestId) return;
+        result.value = next;
+        failed.value = false;
         expanded.value = new Set();
     } catch (err: any) {
+        if (requestId !== latestRequestId) return;
+        failed.value = true;
         toast.error(err?.data?.message ?? t("audit.errors.load"));
     } finally {
-        loading.value = false;
+        if (requestId === latestRequestId) loading.value = false;
     }
 }
 
@@ -256,8 +265,16 @@ function changesOf(entry: AuditLog) {
             </Button>
         </div>
 
-        <div v-if="loading && !result" class="flex flex-col gap-2">
+        <div v-if="loading && (failed || !result)" class="flex flex-col gap-2">
             <Skeleton v-for="i in 6" :key="i" class="h-14 w-full" />
+        </div>
+
+        <div
+            v-else-if="failed"
+            class="border-border/60 text-muted-foreground flex flex-col items-center gap-3 rounded-lg border border-dashed py-12 text-center text-sm"
+            role="alert">
+            {{ t("audit.errors.load") }}
+            <Button size="sm" variant="outline" @click="load">{{ t("common.retry") }}</Button>
         </div>
 
         <div
@@ -403,7 +420,7 @@ function changesOf(entry: AuditLog) {
             </li>
         </ul>
 
-        <div v-if="result && result.total > 0" class="flex items-center justify-between gap-2">
+        <div v-if="result && result.total > 0 && !failed" class="flex items-center justify-between gap-2">
             <span class="text-muted-foreground text-sm">{{ t("audit.total", result.total) }}</span>
             <div class="flex items-center gap-2">
                 <Button

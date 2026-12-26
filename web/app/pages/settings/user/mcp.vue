@@ -44,7 +44,8 @@ const mcp = useMcp();
 const accountStore = useAccountStore();
 
 const settings = ref<McpSettings | null>(null);
-const grants = ref<OAuthGrant[]>([]);
+/** `null` until loaded, or when loading failed. */
+const grants = ref<OAuthGrant[] | null>(null);
 const loading = ref(true);
 const saving = ref(false);
 const grantsLoading = ref(false);
@@ -93,7 +94,7 @@ async function loadGrants() {
     try {
         grants.value = await mcp.listGrants();
     } catch {
-        grants.value = [];
+        grants.value = null;
     } finally {
         grantsLoading.value = false;
     }
@@ -131,7 +132,8 @@ async function save(payload: McpSettingsUpdate): Promise<boolean> {
 }
 
 function onEnabledChange(value: boolean) {
-    if (!value && grants.value.length > 0) {
+    // Turning MCP off disconnects every assistant: skip the confirmation only when there is none.
+    if (!value && grants.value?.length !== 0) {
         disableDialogOpen.value = true;
         return;
     }
@@ -191,7 +193,7 @@ async function confirmRevoke() {
     revoking.value = true;
     try {
         await mcp.revokeGrant(grant.id);
-        grants.value = grants.value.filter((g) => g.id !== grant.id);
+        grants.value = grants.value?.filter((g) => g.id !== grant.id) ?? null;
         grantToRevoke.value = null;
     } catch {
         // Toast already handled by the composable.
@@ -408,7 +410,7 @@ async function confirmRevoke() {
                                 <CardTitle>{{ t("mcp.clients.title") }}</CardTitle>
                                 <CardDescription>{{ t("mcp.clients.description") }}</CardDescription>
                             </div>
-                            <Badge v-if="grants.length" variant="outline">
+                            <Badge v-if="grants?.length" variant="outline">
                                 {{ t("mcp.clients.count", grants.length) }}
                             </Badge>
                         </div>
@@ -416,6 +418,13 @@ async function confirmRevoke() {
                     <CardContent>
                         <div v-if="grantsLoading" class="flex flex-col gap-2">
                             <Skeleton class="h-12 w-full" />
+                        </div>
+                        <div
+                            v-else-if="!grants"
+                            class="border-border/60 text-muted-foreground flex flex-col items-center gap-3 rounded-lg border border-dashed py-8 text-center text-sm"
+                            role="alert">
+                            {{ t("mcp.errors.loadClients") }}
+                            <Button size="sm" variant="outline" @click="loadGrants">{{ t("common.retry") }}</Button>
                         </div>
                         <ul v-else-if="grants.length" class="divide-border divide-y">
                             <li
