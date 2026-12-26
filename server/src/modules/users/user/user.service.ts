@@ -78,6 +78,7 @@ export class UserService {
                 await tx.config.deleteMany({
                     where: {key: ConfigKey.INSTANCE_OWNER, value: user.id},
                 });
+                await this.audit.recordSharesLost(tx, user.id);
                 // finally delete the user
                 const deleted = await tx.users.delete({where: {id: user.id}});
                 await this.audit.record(tx, {

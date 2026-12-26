@@ -197,7 +197,9 @@ export class MfaService {
     }
 
     async renamePasskey(user: UserEntity, passkeyId: string, label: string): Promise<PasskeySummary> {
-        return this.passkeyFactor.rename(user.id, passkeyId, label);
+        const passkey = await this.passkeyFactor.rename(user.id, passkeyId, label);
+        await this.securityEvent(user.id, "mfa.passkey_rename", {passkeyId});
+        return passkey;
     }
 
     async deletePasskey(

@@ -122,6 +122,10 @@ describe("Passkey MFA (e2e)", () => {
 
         const row = await prisma.userPasskeys.findUnique({where: {id}});
         expect(row?.label).toBe("MacBook Pro");
+        const event = await prisma.auditLogs.findFirst({
+            where: {action: "mfa.passkey_rename", account_owner_id: user.user.id},
+        });
+        expect(event?.metadata).toEqual({passkeyId: id});
     });
 
     const fakePasskeyAssertion = {

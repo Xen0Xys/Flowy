@@ -119,7 +119,9 @@ export class TransferService {
                     null,
                     creditTransaction,
                 ),
-                this.rowAudit(AuditOperation.CREATE, "transfer.create", "transfers", debitAccount, null, transfer),
+                ...onePerOwner([debitAccount, creditAccount]).map((account) =>
+                    this.rowAudit(AuditOperation.CREATE, "transfer.create", "transfers", account, null, transfer),
+                ),
             ]);
 
             return this.hydrateTransferTransactions(prisma, debitTransaction.id, creditTransaction.id);

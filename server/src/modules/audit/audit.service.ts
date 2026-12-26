@@ -143,6 +143,26 @@ export class AuditService {
         await this.record(tx, {operation: AuditOperation.EVENT, action, ...fields});
     }
 
+    /** Journals the shares a user loses with their account, for the owners. Call it before the delete. */
+    async recordSharesLost(tx: TxClient, userId: string): Promise<void> {
+        const shares = await tx.accountShares.findMany({
+            where: {shared_with_id: userId},
+            include: {account: {select: {user_id: true}}},
+        });
+        await this.record(
+            tx,
+            shares.map(({account, ...share}) => ({
+                operation: AuditOperation.DELETE,
+                action: "share.revoke_user_deleted",
+                entityType: "account_shares",
+                entityId: share.id,
+                accountId: share.account_id,
+                accountOwnerId: account.user_id,
+                before: share,
+            })),
+        );
+    }
+
     /**
      * Strips from the journal what identifies a user being deleted: name, addresses (past ones
      * included), IP and browser. Ids stay, so the entries of other people remain readable.

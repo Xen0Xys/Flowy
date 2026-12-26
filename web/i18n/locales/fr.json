@@ -1950,7 +1950,8 @@
                 "update": "Partage du compte modifié",
                 "revoke": "Partage du compte révoqué",
                 "revoke_family_exit": "Partage du compte révoqué (départ de la famille)",
-                "revoke_family_deleted": "Partage du compte révoqué (famille supprimée)"
+                "revoke_family_deleted": "Partage du compte révoqué (famille supprimée)",
+                "revoke_user_deleted": "Partage du compte révoqué (utilisateur supprimé)"
             },
             "family": {
                 "create": "Famille créée",
@@ -1960,7 +1961,8 @@
                 "invite_delete": "Invitation à la famille révoquée",
                 "join": "Famille rejointe",
                 "quit": "Famille quittée",
-                "remove_member": "Membre de la famille retiré"
+                "remove_member": "Membre de la famille retiré",
+                "promote_admin": "Membre de la famille nommé administrateur"
             },
             "auth": {
                 "login": "Connexion",
@@ -1977,7 +1979,8 @@
                 "totp_remove": "Application d'authentification retirée",
                 "backup_codes_regenerate": "Codes de secours régénérés",
                 "passkey_add": "Clé d'accès ajoutée",
-                "passkey_remove": "Clé d'accès retirée"
+                "passkey_remove": "Clé d'accès retirée",
+                "passkey_rename": "Clé d'accès renommée"
             },
             "sso": {
                 "link": "Compte SSO lié",

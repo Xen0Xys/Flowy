@@ -1950,7 +1950,8 @@
                 "update": "Account sharing updated",
                 "revoke": "Account sharing revoked",
                 "revoke_family_exit": "Account sharing revoked (left the family)",
-                "revoke_family_deleted": "Account sharing revoked (family deleted)"
+                "revoke_family_deleted": "Account sharing revoked (family deleted)",
+                "revoke_user_deleted": "Account sharing revoked (user deleted)"
             },
             "family": {
                 "create": "Family created",
@@ -1960,7 +1961,8 @@
                 "invite_delete": "Family invitation revoked",
                 "join": "Family joined",
                 "quit": "Family left",
-                "remove_member": "Family member removed"
+                "remove_member": "Family member removed",
+                "promote_admin": "Family member made administrator"
             },
             "auth": {
                 "login": "Signed in",
@@ -1977,7 +1979,8 @@
                 "totp_remove": "Authenticator app removed",
                 "backup_codes_regenerate": "Backup codes regenerated",
                 "passkey_add": "Passkey added",
-                "passkey_remove": "Passkey removed"
+                "passkey_remove": "Passkey removed",
+                "passkey_rename": "Passkey renamed"
             },
             "sso": {
                 "link": "SSO account linked",

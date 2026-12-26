@@ -171,6 +171,108 @@ describe("Audit trail (e2e)", () => {
         }
     });
 
+    test("journals a new transfer for the owner of each side", async () => {
+        const {owner, member, account} = await sharedAccountScenario();
+        const auth = {Authorization: `Bearer ${member.token}`};
+        const own = await request(server).post("/account").set(auth).send({name: "Mine", type: "CHECKING", balance: 0});
+        await app.get(TransferService).createTransfer({id: member.user.id} as UserEntity, {
+            debitAccountId: own.body.id,
+            creditAccountId: account.id,
+            amount: 10,
+            description: "Share",
+            date: "2026-12-11",
+            inBudget: false,
+        });
+        const entries = await prisma.auditLogs.findMany({where: {action: "transfer.create"}});
+        expect(entries.map((entry) => entry.account_owner_id).sort()).toEqual([owner.user.id, member.user.id].sort());
+    });
+
+    test("a deleted account can be rebuilt from its entry, listed without its history", async () => {
+        const {owner, account, transactionId} = await sharedAccountScenario();
+        const recurring = await prisma.recurringTransactions.create({
+            data: {
+                user_id: owner.user.id,
+                account_id: account.id,
+                name: "Rent",
+                amount: -500,
+                frequency: "MONTHLY",
+                day_of_month: 1,
+                timezone: "Europe/Paris",
+                next_run_at: new Date(Date.now() + 30 * DAY),
+            },
+        });
+        const execution = await prisma.recurringTransactionExecutions.create({
+            data: {recurring_transaction_id: recurring.id, status: "SKIPPED", scheduled_for: new Date()},
+        });
+        const deleted = await request(server)
+            .delete(`/account/${account.id}`)
+            .set("Authorization", `Bearer ${owner.token}`)
+            .send({currentPassword: owner.password});
+        expect(deleted.status).toBeLessThan(300);
+
+        const entry = await prisma.auditLogs.findFirstOrThrow({where: {action: "account.delete"}});
+        expect(entry.before).toMatchObject({id: account.id, balance: -42});
+        expect(entry.metadata).toMatchObject({
+            transactions: [{id: transactionId}],
+            recurring: [{id: recurring.id}],
+            executions: [{id: execution.id}],
+        });
+
+        const listed = await request(server)
+            .get("/audit")
+            .query({action: "account.delete"})
+            .set("Authorization", `Bearer ${owner.token}`);
+        expect(listed.body.items[0].metadata).toMatchObject({transactions: 1, recurring: 1, executions: 1, shares: 1});
+    });
+
+    test("tells the owners about the shares a deleted user loses", async () => {
+        const {owner, member, account} = await sharedAccountScenario();
+        const deleted = await request(server)
+            .delete("/user/me")
+            .set("Authorization", `Bearer ${member.token}`)
+            .send({currentPassword: member.password});
+        expect(deleted.status).toBeLessThan(300);
+        const entry = await prisma.auditLogs.findFirstOrThrow({where: {action: "share.revoke_user_deleted"}});
+        expect(entry).toMatchObject({account_id: account.id, account_owner_id: owner.user.id, actor_label: null});
+        expect(entry.before).toMatchObject({shared_with_id: member.user.id, permission: "WRITE"});
+    });
+
+    test("journals what deleting a family admin does to the family", async () => {
+        const instanceOwner = await registerUser(server);
+        await prisma.config.upsert({
+            where: {key: ConfigKey.INSTANCE_OWNER},
+            create: {key: ConfigKey.INSTANCE_OWNER, value: instanceOwner.user.id},
+            update: {value: instanceOwner.user.id},
+        });
+        const admin = await registerUser(server);
+        const successor = await registerUser(server);
+        const family = await prisma.family.create({data: {name: "Family", currency: "EUR"}});
+        await prisma.users.update({
+            where: {id: admin.user.id},
+            data: {family_id: family.id, family_role: "ADMIN"},
+        });
+        await prisma.users.update({
+            where: {id: successor.user.id},
+            data: {family_id: family.id, family_role: "USER"},
+        });
+        const remove = async (id: string) => {
+            const response = await request(server)
+                .delete(`/admin/users/${id}`)
+                .set("Authorization", `Bearer ${instanceOwner.token}`)
+                .send({currentPassword: instanceOwner.password});
+            expect(response.status).toBeLessThan(300);
+        };
+
+        await remove(admin.user.id);
+        const promoted = await prisma.auditLogs.findFirstOrThrow({where: {action: "family.promote_admin"}});
+        expect(promoted).toMatchObject({entity_id: successor.user.id, account_owner_id: successor.user.id});
+        expect(promoted.after).toEqual({id: successor.user.id, family_role: "ADMIN"});
+
+        await remove(successor.user.id);
+        const dissolved = await prisma.auditLogs.findFirstOrThrow({where: {action: "family.delete"}});
+        expect(dissolved.before).toMatchObject({id: family.id, name: "Family"});
+    });
+
     test("a bulk delete journals under each reference its own rows only", async () => {
         const {owner, account} = await sharedAccountScenario();
         const ids: string[] = [];

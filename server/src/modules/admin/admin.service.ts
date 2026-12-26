@@ -89,15 +89,35 @@ export class AdminService {
                         where: {family_id: user.family_id},
                         data: {family_id: null, family_role: null},
                     });
-                    await tx.family.delete({where: {id: user.family_id}});
+                    const family = await tx.family.delete({where: {id: user.family_id}});
+                    await this.audit.record(tx, {
+                        operation: AuditOperation.DELETE,
+                        action: "family.delete",
+                        entityType: "families",
+                        entityId: family.id,
+                        accountOwnerId: user.id,
+                        before: family,
+                        metadata: {members: [{id: user.id}]},
+                    });
                 } else {
+                    const successorId = remainingMembers[0].id;
                     await tx.users.update({
-                        where: {id: remainingMembers[0].id},
+                        where: {id: successorId},
                         data: {family_role: UserRoles.ADMIN},
+                    });
+                    await this.audit.record(tx, {
+                        operation: AuditOperation.UPDATE,
+                        action: "family.promote_admin",
+                        entityType: "users",
+                        entityId: successorId,
+                        accountOwnerId: successorId,
+                        before: {id: successorId, family_role: UserRoles.USER},
+                        after: {id: successorId, family_role: UserRoles.ADMIN},
                     });
                 }
             }
 
+            await this.audit.recordSharesLost(tx, user.id);
             await tx.users.delete({where: {id: user.id}});
             await this.audit.record(tx, {
                 operation: AuditOperation.DELETE,
