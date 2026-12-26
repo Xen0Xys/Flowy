@@ -249,6 +249,62 @@ describe("Audit trail (e2e)", () => {
         expect(await prisma.family.count()).toBe(0);
     });
 
+    test("deleting a user erases their identity from the journal, by themselves or by the owner", async () => {
+        const owner = await registerUser(server);
+        await prisma.config.upsert({
+            where: {key: ConfigKey.INSTANCE_OWNER},
+            create: {key: ConfigKey.INSTANCE_OWNER, value: owner.user.id},
+            update: {value: owner.user.id},
+        });
+        const ownerAuth = {Authorization: `Bearer ${owner.token}`};
+
+        for (const byOwner of [false, true]) {
+            /* oxlint-disable no-await-in-loop */
+            const user = await registerUser(server, {username: `gone-${byOwner}`});
+            const auth = {Authorization: `Bearer ${user.token}`};
+            const nextEmail = `next-${user.user.email}`;
+            await request(server).post("/auth/login").send({email: user.user.email, password: "Wrong-pass-123!"});
+            await request(server).post("/family/create").set(auth).send({name: "Family", currency: "EUR"});
+            await prisma.auditLogs.create({
+                data: {
+                    correlation_id: crypto.randomUUID(),
+                    source: "WEB",
+                    operation: "EVENT",
+                    action: "family.invite",
+                    actor_user_id: owner.user.id,
+                    metadata: {email: user.user.email},
+                },
+            });
+            const moved = await request(server)
+                .patch("/user/me/email")
+                .set(auth)
+                .send({email: nextEmail, currentPassword: user.password});
+            expect(moved.status).toBe(200);
+            const dissolved = await request(server).delete("/family").set(auth).send({currentPassword: user.password});
+            expect(dissolved.status).toBeLessThan(300);
+            expect(JSON.stringify(await prisma.auditLogs.findMany())).toContain(user.user.email);
+
+            const deleted = byOwner
+                ? await request(server)
+                      .delete(`/admin/users/${user.user.id}`)
+                      .set(ownerAuth)
+                      .send({currentPassword: owner.password})
+                : await request(server).delete("/user/me").set(auth).send({currentPassword: user.password});
+            expect(deleted.status).toBeLessThan(300);
+
+            const journal = JSON.stringify(await prisma.auditLogs.findMany());
+            expect(journal).not.toContain(user.user.email);
+            expect(journal).not.toContain(user.user.username);
+            const own = await prisma.auditLogs.findMany({where: {actor_user_id: user.user.id}});
+            expect(own.length).toBeGreaterThan(0);
+            for (const entry of own) expect([entry.actor_label, entry.ip, entry.user_agent]).toEqual([null, null, null]);
+            /* oxlint-enable no-await-in-loop */
+        }
+        const deletions = await prisma.auditLogs.findMany({where: {action: "admin.delete_user"}});
+        expect(deletions).toHaveLength(1);
+        expect(deletions[0].actor_label).toContain(owner.user.email);
+    });
+
     test("keeps reads 6 months and changes 1 year", async () => {
         const now = new Date();
         const base = {correlation_id: crypto.randomUUID(), source: "MCP" as const, action: "test"};

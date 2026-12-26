@@ -3,7 +3,7 @@ import {InstanceSettingsEntity} from "./models/entities/instance-settings.entity
 import {AuditOperation, ConfigKey, UserRoles} from "../../../prisma/generated/enums";
 import {PrismaService, TxClient} from "../helper/prisma.service";
 import {McpConfigService} from "../helper/mcp-config.service";
-import {AuditService, userSnapshot} from "../audit/audit.service";
+import {AuditService} from "../audit/audit.service";
 import {UserService} from "../users/user/user.service";
 import {UserEntity} from "../users/user/models/entities/user.entity";
 import {MfaService, SensitiveActionProof} from "../auth/mfa/mfa.service";
@@ -104,8 +104,8 @@ export class AdminService {
                 action: "admin.delete_user",
                 entityType: "users",
                 entityId: user.id,
-                before: userSnapshot(user),
             });
+            await this.audit.anonymizeUser(tx, user);
         });
         this.logger.log(`actor=${currentUser.id} action=admin.deleteUser target=${id}`);
     }

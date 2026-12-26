@@ -15,7 +15,7 @@ import {PrismaService} from "../../helper/prisma.service";
 import {Users} from "../../../../prisma/generated/client";
 import {AuditOperation, ConfigKey} from "../../../../prisma/generated/enums";
 import {AuthService} from "../../auth/auth.service";
-import {AuditService, userSnapshot} from "../../audit/audit.service";
+import {AuditService} from "../../audit/audit.service";
 import argon2 from "argon2";
 import {isProduction} from "../../../common/helper/app-info";
 
@@ -86,8 +86,8 @@ export class UserService {
                     entityType: "users",
                     entityId: user.id,
                     accountOwnerId: user.id,
-                    before: userSnapshot(deleted),
                 });
+                await this.audit.anonymizeUser(tx, deleted);
             });
             this.logger.log(`actor=${user.id} action=user.deleteOwnAccount`);
         } catch (e) {

@@ -164,7 +164,9 @@ function operationVariant(op: AuditOperation): "default" | "secondary" | "destru
 }
 
 function actorText(entry: AuditLog): string {
-    const actor = entry.actorLabel ?? (entry.source === "SYSTEM" ? t("audit.system") : t("audit.unknownActor"));
+    // The label is erased with the user, the id stays.
+    const unnamed = entry.actorUserId ? t("audit.deletedUser") : t("audit.unknownActor");
+    const actor = entry.actorLabel ?? (entry.source === "SYSTEM" ? t("audit.system") : unnamed);
     if (entry.source === "MCP" && entry.oauthClientName) {
         return t("audit.viaClient", {actor, client: entry.oauthClientName});
     }

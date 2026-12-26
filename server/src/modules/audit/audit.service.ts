@@ -143,6 +143,52 @@ export class AuditService {
         await this.record(tx, {operation: AuditOperation.EVENT, action, ...fields});
     }
 
+    /**
+     * Strips from the journal what identifies a user being deleted: name, addresses (past ones
+     * included), IP and browser. Ids stay, so the entries of other people remain readable.
+     */
+    async anonymizeUser(tx: TxClient, user: {id: string; email: string}): Promise<void> {
+        const own = {entity_type: "users", entity_id: user.id};
+        const profiles = await tx.auditLogs.findMany({where: own, select: {before: true, after: true}});
+        const emails = new Set([user.email]);
+        for (const snapshot of profiles.flatMap((entry) => [entry.before, entry.after])) {
+            const email = (snapshot as {email?: unknown} | null)?.email;
+            if (typeof email === "string") emails.add(email);
+        }
+
+        await tx.auditLogs.updateMany({
+            where: {OR: [{actor_user_id: user.id}, {...own, actor_user_id: null}]},
+            data: {actor_label: null, ip: null, user_agent: null},
+        });
+        await tx.auditLogs.updateMany({
+            where: own,
+            data: {before: Prisma.DbNull, after: Prisma.DbNull, metadata: Prisma.DbNull},
+        });
+        await tx.auditLogs.updateMany({
+            where: {
+                operation: AuditOperation.EVENT,
+                action: {in: ["family.invite", "family.invite_delete"]},
+                OR: [...emails].map((email) => ({metadata: {path: ["email"], equals: email}})),
+            },
+            data: {metadata: Prisma.DbNull},
+        });
+
+        const families = await tx.auditLogs.findMany({
+            where: {
+                operation: AuditOperation.DELETE,
+                action: "family.delete",
+                metadata: {path: ["members"], array_contains: [{id: user.id}]},
+            },
+            select: {id: true, metadata: true},
+        });
+        for (const entry of families) {
+            const metadata = entry.metadata as {members: {id: string}[]};
+            const members = metadata.members.map((member) => (member.id === user.id ? {id: user.id} : member));
+            // oxlint-disable-next-line no-await-in-loop
+            await tx.auditLogs.update({where: {id: entry.id}, data: {metadata: {...metadata, members}}});
+        }
+    }
+
     @Cron(CronExpression.EVERY_DAY_AT_3AM)
     async purgeExpired(now: Date = new Date()): Promise<{reads: number; changes: number}> {
         const day = 24 * 60 * 60 * 1000;

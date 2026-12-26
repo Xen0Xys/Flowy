@@ -1878,6 +1878,7 @@
         },
         "system": "Flowy",
         "unknownActor": "Utilisateur inconnu",
+        "deletedUser": "Utilisateur supprimé",
         "viaClient": "{actor} via {client}",
         "mcpTool": "Lecture par l'assistant IA : {tool}",
         "details": {
