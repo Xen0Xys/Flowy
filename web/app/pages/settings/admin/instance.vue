@@ -55,7 +55,7 @@ const authStore = useAuthStore();
 const {apiFetch} = useApi();
 const config = useRuntimeConfig();
 const {t, locale} = useI18n();
-const {copy} = useClipboard();
+const {copy} = useClipboard({legacy: true});
 
 const frontendVersion = computed(() => config.public.appVersion as string);
 const backendVersion = ref("...");
