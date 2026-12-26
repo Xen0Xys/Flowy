@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import {ForbiddenException, HttpStatus, Injectable, Logger, NotFoundException} from "@nestjs/common";
 import {Cron, CronExpression} from "@nestjs/schedule";
-import {PrismaService} from "../../helper/prisma.service";
+import {PrismaService, TxClient} from "../../helper/prisma.service";
 import {McpConfigService} from "../../helper/mcp-config.service";
 import {AuditService} from "../../audit/audit.service";
 import {UserEntity} from "../../users/user/models/entities/user.entity";
@@ -365,22 +365,8 @@ export class OAuthService {
         if (!row || row.grant.client.client_id !== clientId) {
             throw new OAuthException("invalid_grant", "Invalid refresh token");
         }
-        const rotated = await this.prisma.oAuthTokens.updateMany({
-            where: {id: row.id, refreshed_at: null},
-            data: {refreshed_at: new Date()},
-        });
-        if (rotated.count === 0) {
-            // A rotated refresh token came back: it leaked, so the whole authorization goes.
-            await this.prisma.oAuthGrants.deleteMany({where: {id: row.grant_id}});
-            await this.audit.event("oauth.refresh_reuse", {
-                entityType: "oauth_grants",
-                entityId: row.grant_id,
-                accountOwnerId: row.grant.user_id,
-                metadata: {clientId, clientName: row.grant.client.name},
-            });
-            this.logger.warn(`Refresh token reuse, authorization revoked grant=${row.grant_id}`);
-            throw new OAuthException("invalid_grant", "Invalid refresh token");
-        }
+        if (row.refreshed_at) return this.rejectReusedToken(row);
+        // Everything is checked before the rotation: a refused request must leave the token usable.
         if (row.refresh_expires_at.getTime() <= Date.now()) {
             throw new OAuthException("invalid_grant", "Expired refresh token");
         }
@@ -398,14 +384,47 @@ export class OAuthService {
             throw new OAuthException("invalid_target", "resource differs from the original grant");
         }
         await this.assertMcpAllowedForToken(row.grant.user_id);
-        return this.issueTokens(row.grant_id, scopes, row.resource);
+        const tokens = await this.prisma.$transaction(async (tx) => {
+            const {count} = await tx.oAuthTokens.updateMany({
+                where: {id: row.id, refreshed_at: null},
+                data: {refreshed_at: new Date()},
+            });
+            return count === 0 ? null : this.issueTokens(row.grant_id, scopes, row.resource, tx);
+        });
+        return tokens ?? this.rejectReusedToken(row);
     }
 
-    private async issueTokens(grantId: string, scopes: string[], resource: string): Promise<TokenResponse> {
+    /** A rotated refresh token came back: it leaked, so the whole authorization goes. */
+    private async rejectReusedToken(
+        row: Prisma.OAuthTokensGetPayload<{include: {grant: {include: {client: true}}}}>,
+    ): Promise<never> {
+        await this.prisma.$transaction(async (tx) => {
+            await tx.oAuthGrants.deleteMany({where: {id: row.grant_id}});
+            await this.audit.event(
+                "oauth.refresh_reuse",
+                {
+                    entityType: "oauth_grants",
+                    entityId: row.grant_id,
+                    accountOwnerId: row.grant.user_id,
+                    metadata: {clientId: row.grant.client.client_id, clientName: row.grant.client.name},
+                },
+                tx,
+            );
+        });
+        this.logger.warn(`Refresh token reuse, authorization revoked grant=${row.grant_id}`);
+        throw new OAuthException("invalid_grant", "Invalid refresh token");
+    }
+
+    private async issueTokens(
+        grantId: string,
+        scopes: string[],
+        resource: string,
+        tx?: TxClient,
+    ): Promise<TokenResponse> {
         const accessToken = randomToken(OAUTH_ACCESS_TOKEN_PREFIX);
         const refreshToken = randomToken(OAUTH_REFRESH_TOKEN_PREFIX);
         const now = Date.now();
-        await this.prisma.oAuthTokens.create({
+        await this.prisma.withTx(tx).oAuthTokens.create({
             data: {
                 grant_id: grantId,
                 access_token_hash: hashToken(accessToken),

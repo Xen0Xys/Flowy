@@ -364,6 +364,29 @@ describe("OAuth authorization server (e2e)", () => {
             expect(stale.status).toBe(400);
         });
 
+        test("a refused refresh leaves the token usable", async () => {
+            const user = await registerUser(server);
+            await enableUserMcp(server, user.token);
+            const first = await obtainTokens(server, user.token, {scope: "flowy:read"});
+            const base = {grant_type: "refresh_token", refresh_token: first.refresh_token, client_id: first.clientId};
+
+            const wrongResource = await exchange({...base, resource: "https://other.example/mcp"});
+            expect(wrongResource.body.error).toBe("invalid_target");
+            const wrongScope = await exchange({...base, scope: "flowy:write"});
+            expect(wrongScope.body.error).toBe("invalid_scope");
+
+            expect((await exchange(base)).status).toBe(200);
+        });
+
+        test("only one of two concurrent refreshes gets tokens", async () => {
+            const user = await registerUser(server);
+            await enableUserMcp(server, user.token);
+            const first = await obtainTokens(server, user.token);
+            const base = {grant_type: "refresh_token", refresh_token: first.refresh_token, client_id: first.clientId};
+            const statuses = (await Promise.all([exchange(base), exchange(base)])).map((response) => response.status);
+            expect(statuses.sort()).toEqual([200, 400]);
+        });
+
         test("refuses unsupported grant types", async () => {
             const response = await exchange({grant_type: "password", username: "a", password: "b"});
             expect(response.status).toBe(400);
