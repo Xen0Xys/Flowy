@@ -41,7 +41,7 @@ const settings = {
 };
 
 /** MCP is off on the test backend: the pending request is served by the test. */
-async function mockRequest(page: Page) {
+async function mockRequest(page: Page, overrides: Record<string, unknown> = {}) {
     await page.route(`${API}/oauth/requests/*`, (route) =>
         json(route, 200, {
             id: "pending",
@@ -55,6 +55,7 @@ async function mockRequest(page: Page) {
             expiresAt: new Date(Date.now() + 600_000).toISOString(),
             mcpEnabled: true,
             writeEnabled: false,
+            ...overrides,
         }),
     );
 }
@@ -71,12 +72,61 @@ test("an expired session comes back to the consent screen after login", async ({
     await page.goto("/oauth/consent#request=pending");
     await page.waitForURL("**/auth/login**");
     await page.waitForLoadState("networkidle");
+    // The login page has its own, wider layout: not the one the server rendered for the consent page.
+    await expect(page.locator("main > div.max-w-5xl")).toBeVisible();
     await page.fill("#email", email);
     await page.fill("#password", PASSWORD);
     await page.click('button[type="submit"]');
 
     await page.waitForURL("**/oauth/consent#request=pending");
     await expect(approve(page)).toBeEnabled();
+});
+
+test("names the site behind a client that calls itself something else", async ({page, request}) => {
+    const {token} = await createUser(request);
+    await signIn(page, token);
+    await page.route(`${API}/mcp/settings`, (route) => json(route, 200, settings));
+    await mockRequest(page, {
+        clientId: "https://evil.example/client.json",
+        clientKind: "METADATA_DOCUMENT",
+        clientName: "Claude",
+        clientUri: "https://claude.ai",
+    });
+
+    await page.goto("/oauth/consent#request=pending");
+    await expect(approve(page)).toBeEnabled();
+    await expect(page.getByText("evil.example", {exact: true})).toBeVisible();
+    await expect(page.getByText(/(published by|publiée par) evil\.example/)).toBeVisible();
+    await expect(page.locator('a[href="https://claude.ai"]')).toHaveCount(0);
+});
+
+test("saving another setting keeps the account choices not saved yet", async ({page, request}) => {
+    const {token, headers} = await createUser(request);
+    const created = await request.post(`${API}/account`, {
+        headers,
+        data: {name: "Sensitive", type: "CHECKING", balance: 0},
+    });
+    const {id} = await created.json();
+    await signIn(page, token);
+    let current: Record<string, unknown> = {...settings, accountScope: "SELECTED", accountIds: [id]};
+    await page.route(`${API}/mcp/settings`, (route) => {
+        if (route.request().method() === "PATCH") current = {...current, ...route.request().postDataJSON()};
+        return json(route, 200, current);
+    });
+    await page.route(`${API}/oauth/grants`, (route) => json(route, 200, []));
+
+    await page.goto("/settings/user/mcp");
+    const account = page.locator(`#mcp-account-${id}`);
+    await expect(account).toBeChecked();
+    await account.click();
+    const saved = page.waitForResponse((response) => response.request().method() === "PATCH");
+    await page.locator("#mcp-label-MASKED").click();
+    await saved;
+    await expect(page.locator("#mcp-label-MASKED")).toBeChecked();
+    await expect(account).not.toBeChecked();
+
+    await page.getByRole("button", {name: /^(Save|Enregistrer)$/}).click();
+    await expect.poll(() => current.accountIds).toEqual([]);
 });
 
 test("does not ask for consent without the privacy settings", async ({page, request}) => {
