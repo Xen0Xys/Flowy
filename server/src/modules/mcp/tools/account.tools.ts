@@ -23,7 +23,7 @@ const updateAccountInput = z.object({
     accountId: uuid,
     name: accountName.optional(),
     type: z.enum(AccountTypes).optional(),
-    balance: money.optional().describe("Sets the balance directly, without a transaction"),
+    balance: money.optional().describe("New balance; Flowy records the difference as a rebalance transaction"),
 });
 
 @Injectable()
