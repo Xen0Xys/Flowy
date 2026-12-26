@@ -1,9 +1,9 @@
 import {Injectable, Logger} from "@nestjs/common";
 import {Cron, CronExpression} from "@nestjs/schedule";
 import crypto from "crypto";
-import {Prisma} from "../../../prisma/generated/client";
+import {Prisma, Users} from "../../../prisma/generated/client";
 import {AuditOperation, AuditSource} from "../../../prisma/generated/enums";
-import {RequestContext} from "../../common/context/request-context";
+import {actorLabel, RequestContext} from "../../common/context/request-context";
 import {PrismaService, TxClient} from "../helper/prisma.service";
 
 export interface AuditEntry {
@@ -46,6 +46,21 @@ export function userSnapshot(user: {
         family_id: user.family_id,
         family_role: user.family_role,
         mfa_enabled: user.mfa_enabled,
+    };
+}
+
+/** Entry for a new user, who is not signed in yet and so is named as the actor explicitly. */
+export function registrationAudit(user: Users, metadata?: Record<string, unknown>): AuditEntry {
+    return {
+        operation: AuditOperation.CREATE,
+        action: "auth.register",
+        entityType: "users",
+        entityId: user.id,
+        accountOwnerId: user.id,
+        actorUserId: user.id,
+        actorLabel: actorLabel(user),
+        after: userSnapshot(user),
+        metadata,
     };
 }
 

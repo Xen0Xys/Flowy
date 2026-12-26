@@ -17,7 +17,8 @@ import {SsoConfigService, SsoProviderConfig} from "./sso-config.service";
 import {OidcProviderService, SsoNormalizedProfile} from "./providers/oidc-provider.service";
 import {OAuth2ProviderService} from "./providers/oauth2-provider.service";
 import {SsoIdentityEntity} from "./models/entities/sso-identity.entity";
-import {AuditService} from "../../audit/audit.service";
+import {AuditService, registrationAudit} from "../../audit/audit.service";
+import {actorLabel} from "../../../common/context/request-context";
 import {
     SSO_MAX_USERNAME_ATTEMPTS,
     SSO_STATE_PURPOSE_LINK,
@@ -148,12 +149,18 @@ export class SsoService {
                 "Cannot unlink the last SSO identity of an account without a password. Set a password first.",
             );
         }
-        await this.prisma.userSsoIdentities.delete({where: {id: identityId}});
-        await this.audit.event("sso.unlink", {
-            entityType: "users",
-            entityId: user.id,
-            accountOwnerId: user.id,
-            metadata: {provider: identity.provider_slug},
+        await this.prisma.$transaction(async (tx) => {
+            await tx.userSsoIdentities.delete({where: {id: identityId}});
+            await this.audit.event(
+                "sso.unlink",
+                {
+                    entityType: "users",
+                    entityId: user.id,
+                    accountOwnerId: user.id,
+                    metadata: {provider: identity.provider_slug},
+                },
+                tx,
+            );
         });
         this.logger.log(`actor=${user.id} action=sso.unlink provider=${identity.provider_slug}`);
     }
@@ -336,6 +343,7 @@ export class SsoService {
                     update: {},
                     create: {key: ConfigKey.INSTANCE_OWNER, value: newUser.id},
                 });
+                await this.audit.record(tx, registrationAudit(newUser, {provider: provider.slug}));
                 return newUser;
             });
         } catch (err) {
@@ -378,21 +386,30 @@ export class SsoService {
             throw new ConflictException("You already have a linked identity for this provider");
         }
         try {
-            const row = await this.prisma.userSsoIdentities.create({
-                data: {
-                    user_id: userId,
-                    provider_slug: provider.slug,
-                    provider_user_id: profile.subject,
-                    email_at_link: profile.email,
-                    last_login_at: new Date(),
-                },
-            });
-            await this.audit.event("sso.link", {
-                entityType: "users",
-                entityId: userId,
-                accountOwnerId: userId,
-                actorUserId: userId,
-                metadata: {provider: provider.slug},
+            const row = await this.prisma.$transaction(async (tx) => {
+                const {user, ...created} = await tx.userSsoIdentities.create({
+                    data: {
+                        user_id: userId,
+                        provider_slug: provider.slug,
+                        provider_user_id: profile.subject,
+                        email_at_link: profile.email,
+                        last_login_at: new Date(),
+                    },
+                    include: {user: {select: {username: true, email: true}}},
+                });
+                await this.audit.event(
+                    "sso.link",
+                    {
+                        entityType: "users",
+                        entityId: userId,
+                        accountOwnerId: userId,
+                        actorUserId: userId,
+                        actorLabel: actorLabel(user),
+                        metadata: {provider: provider.slug},
+                    },
+                    tx,
+                );
+                return created;
             });
             this.logger.log(`actor=${userId} action=sso.link provider=${provider.slug}`);
             return this.toIdentityEntity(row);

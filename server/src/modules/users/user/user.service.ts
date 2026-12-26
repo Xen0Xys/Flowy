@@ -66,30 +66,29 @@ export class UserService {
     // allow a user to delete their own account by confirming current password
     async deleteOwnAccount(user: UserEntity, currentPassword: string): Promise<void> {
         await this.verifyPassword(user, currentPassword);
-        const snapshot = await this.prismaService.users.findUniqueOrThrow({where: {id: user.id}});
 
         try {
-            await this.audit.record(undefined, {
-                operation: AuditOperation.DELETE,
-                action: "user.delete_self",
-                entityType: "users",
-                entityId: user.id,
-                accountOwnerId: user.id,
-                before: userSnapshot(snapshot),
-            });
             // execute cleanup steps inside a single transaction
-            await this.prismaService.$transaction([
+            await this.prismaService.$transaction(async (tx) => {
                 // explicitly remove user settings (schema already has cascade but be explicit)
-                this.prismaService.userSettings.deleteMany({
+                await tx.userSettings.deleteMany({
                     where: {user_id: user.id},
-                }),
+                });
                 // remove instance owner config if set to this user
-                this.prismaService.config.deleteMany({
+                await tx.config.deleteMany({
                     where: {key: ConfigKey.INSTANCE_OWNER, value: user.id},
-                }),
+                });
                 // finally delete the user
-                this.prismaService.users.delete({where: {id: user.id}}),
-            ]);
+                const deleted = await tx.users.delete({where: {id: user.id}});
+                await this.audit.record(tx, {
+                    operation: AuditOperation.DELETE,
+                    action: "user.delete_self",
+                    entityType: "users",
+                    entityId: user.id,
+                    accountOwnerId: user.id,
+                    before: userSnapshot(deleted),
+                });
+            });
             this.logger.log(`actor=${user.id} action=user.deleteOwnAccount`);
         } catch (e) {
             this.logger.error("Failed to delete user account", e as any);
@@ -103,12 +102,7 @@ export class UserService {
             where: {username: newUsername},
         });
         if (existing && existing.id !== user.id) throw new ConflictException("Username or email already exists");
-        const updated = await this.prismaService.users.update({
-            where: {id: user.id},
-            data: {username: newUsername},
-        });
-        await this.auditUserUpdate("user.update_username", user, updated);
-        return UserService.toUserEntity(updated);
+        return this.updateIdentity("user.update_username", user, {username: newUsername});
     }
 
     async updateEmail(user: UserEntity, newEmail: string, currentPassword: string): Promise<UserEntity> {
@@ -117,23 +111,26 @@ export class UserService {
             where: {email: newEmail},
         });
         if (existing) throw new ConflictException("Username or email already exists");
-        const updated = await this.prismaService.users.update({
-            where: {id: user.id},
-            data: {email: newEmail},
-        });
-        await this.auditUserUpdate("user.update_email", user, updated);
-        return UserService.toUserEntity(updated);
+        return this.updateIdentity("user.update_email", user, {email: newEmail});
     }
 
-    private async auditUserUpdate(action: string, before: UserEntity, after: Users): Promise<void> {
-        await this.audit.record(undefined, {
-            operation: AuditOperation.UPDATE,
-            action,
-            entityType: "users",
-            entityId: after.id,
-            accountOwnerId: after.id,
-            before: {id: before.id, username: before.username, email: before.email},
-            after: {id: after.id, username: after.username, email: after.email},
+    private async updateIdentity(
+        action: string,
+        before: UserEntity,
+        data: {username: string} | {email: string},
+    ): Promise<UserEntity> {
+        return this.prismaService.$transaction(async (tx) => {
+            const after = await tx.users.update({where: {id: before.id}, data});
+            await this.audit.record(tx, {
+                operation: AuditOperation.UPDATE,
+                action,
+                entityType: "users",
+                entityId: after.id,
+                accountOwnerId: after.id,
+                before: {id: before.id, username: before.username, email: before.email},
+                after: {id: after.id, username: after.username, email: after.email},
+            });
+            return UserService.toUserEntity(after);
         });
     }
 

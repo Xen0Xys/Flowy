@@ -25,29 +25,32 @@ export class FamilyService {
         // Check if owner is already in a family
         if (owner.familyId) throw new ConflictException("User is already in a family");
 
-        // Create family
-        const family = await this.prismaService.family.create({
-            data: {
-                name,
-                currency,
-            },
-        });
+        const family = await this.prismaService.$transaction(async (tx) => {
+            // Create family
+            const created = await tx.family.create({
+                data: {
+                    name,
+                    currency,
+                },
+            });
 
-        // Update user to be in the new family
-        await this.prismaService.users.update({
-            where: {id: owner.id},
-            data: {
-                family_id: family.id,
-                family_role: UserRoles.ADMIN,
-            },
-        });
-        await this.audit.record(undefined, {
-            operation: AuditOperation.CREATE,
-            action: "family.create",
-            entityType: "families",
-            entityId: family.id,
-            accountOwnerId: owner.id,
-            after: family,
+            // Update user to be in the new family
+            await tx.users.update({
+                where: {id: owner.id},
+                data: {
+                    family_id: created.id,
+                    family_role: UserRoles.ADMIN,
+                },
+            });
+            await this.audit.record(tx, {
+                operation: AuditOperation.CREATE,
+                action: "family.create",
+                entityType: "families",
+                entityId: created.id,
+                accountOwnerId: owner.id,
+                after: created,
+            });
+            return created;
         });
         owner.familyId = family.id;
         owner.familyRole = UserRoles.ADMIN;
@@ -61,10 +64,11 @@ export class FamilyService {
     }
 
     async inviteMember(user: UserEntity, email: string): Promise<FamilyInviteCodeEntity> {
-        if (!user.familyId) throw new NotFoundException("User is not in a family");
+        const familyId = user.familyId;
+        if (!familyId) throw new NotFoundException("User is not in a family");
         // Check if family exists
         const family = await this.prismaService.family.findUnique({
-            where: {id: user.familyId},
+            where: {id: familyId},
         });
         if (!family) throw new NotFoundException("Family does not exist");
 
@@ -73,19 +77,20 @@ export class FamilyService {
         const inviteCode = crypto.randomBytes(4).toString("hex").toUpperCase();
 
         // Store invite code in database
-        await this.prismaService.familyInvites.create({
-            data: {
-                code: inviteCode,
-                family_id: user.familyId,
-                email,
-                expires_at: new Date(new Date().setDate(new Date().getDate() + 7)), // Expires in 7 days
-            },
-        });
-        await this.audit.event("family.invite", {
-            entityType: "families",
-            entityId: user.familyId,
-            accountOwnerId: user.id,
-            metadata: {email},
+        await this.prismaService.$transaction(async (tx) => {
+            await tx.familyInvites.create({
+                data: {
+                    code: inviteCode,
+                    family_id: familyId,
+                    email,
+                    expires_at: new Date(new Date().setDate(new Date().getDate() + 7)), // Expires in 7 days
+                },
+            });
+            await this.audit.event(
+                "family.invite",
+                {entityType: "families", entityId: familyId, accountOwnerId: user.id, metadata: {email}},
+                tx,
+            );
         });
         return new FamilyInviteCodeEntity({
             code: inviteCode,
@@ -125,14 +130,20 @@ export class FamilyService {
             throw new UnauthorizedException("User is not admin of the family");
 
         // Delete invite
-        await this.prismaService.familyInvites.delete({
-            where: {code: invite_id},
-        });
-        await this.audit.event("family.invite_delete", {
-            entityType: "families",
-            entityId: invite.family_id,
-            accountOwnerId: user.id,
-            metadata: {email: invite.email},
+        await this.prismaService.$transaction(async (tx) => {
+            await tx.familyInvites.delete({
+                where: {code: invite_id},
+            });
+            await this.audit.event(
+                "family.invite_delete",
+                {
+                    entityType: "families",
+                    entityId: invite.family_id,
+                    accountOwnerId: user.id,
+                    metadata: {email: invite.email},
+                },
+                tx,
+            );
         });
     }
 
@@ -149,23 +160,25 @@ export class FamilyService {
         // Check if code is for the user's email
         if (invite.email !== user.email) throw new UnauthorizedException("Invite code is not for this user");
 
-        // Update user to be in the family
-        await this.prismaService.users.update({
-            where: {id: user.id},
-            data: {
-                family_id: invite.family_id,
-                family_role: UserRoles.USER,
-            },
-        });
+        await this.prismaService.$transaction(async (tx) => {
+            // Update user to be in the family
+            await tx.users.update({
+                where: {id: user.id},
+                data: {
+                    family_id: invite.family_id,
+                    family_role: UserRoles.USER,
+                },
+            });
 
-        // Delete invite
-        await this.prismaService.familyInvites.delete({
-            where: {code},
-        });
-        await this.audit.event("family.join", {
-            entityType: "families",
-            entityId: invite.family_id,
-            accountOwnerId: user.id,
+            // Delete invite
+            await tx.familyInvites.delete({
+                where: {code},
+            });
+            await this.audit.event(
+                "family.join",
+                {entityType: "families", entityId: invite.family_id, accountOwnerId: user.id},
+                tx,
+            );
         });
     }
 
@@ -306,18 +319,21 @@ export class FamilyService {
         if (body.name) data.name = body.name;
         if (body.currency) data.currency = body.currency;
 
-        const updated = await this.prismaService.family.update({
-            where: {id: user.familyId},
-            data,
-        });
-        await this.audit.record(undefined, {
-            operation: AuditOperation.UPDATE,
-            action: "family.update",
-            entityType: "families",
-            entityId: family.id,
-            accountOwnerId: user.id,
-            before: family,
-            after: updated,
+        const updated = await this.prismaService.$transaction(async (tx) => {
+            const after = await tx.family.update({
+                where: {id: family.id},
+                data,
+            });
+            await this.audit.record(tx, {
+                operation: AuditOperation.UPDATE,
+                action: "family.update",
+                entityType: "families",
+                entityId: family.id,
+                accountOwnerId: user.id,
+                before: family,
+                after,
+            });
+            return after;
         });
 
         return new FamilyEntity({

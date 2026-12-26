@@ -3,8 +3,8 @@ import {JwtService} from "@nestjs/jwt";
 import crypto from "crypto";
 import argon2 from "argon2";
 import {Users} from "../../../prisma/generated/client";
-import {AuditOperation, ConfigKey} from "../../../prisma/generated/enums";
-import {AuditService, userSnapshot} from "../audit/audit.service";
+import {ConfigKey} from "../../../prisma/generated/enums";
+import {AuditService, registrationAudit} from "../audit/audit.service";
 import {actorLabel} from "../../common/context/request-context";
 import {UserEntity} from "../users/user/models/entities/user.entity";
 import {LoginUserEntity} from "../users/user/models/entities/login-user.entity";
@@ -66,30 +66,22 @@ export class AuthService {
             });
         }
 
-        const user = await this.prismaService.users.create({
-            data: {
-                username,
-                email,
-                password: hashed,
-                jwt_id: crypto.randomBytes(16).toString("hex"),
-            },
-        });
-
-        await this.prismaService.config.upsert({
-            where: {key: ConfigKey.INSTANCE_OWNER},
-            update: {},
-            create: {key: ConfigKey.INSTANCE_OWNER, value: user.id},
-        });
-
-        await this.audit.record(undefined, {
-            operation: AuditOperation.CREATE,
-            action: "auth.register",
-            entityType: "users",
-            entityId: user.id,
-            accountOwnerId: user.id,
-            actorUserId: user.id,
-            actorLabel: actorLabel(user),
-            after: userSnapshot(user),
+        const user = await this.prismaService.$transaction(async (tx) => {
+            const created = await tx.users.create({
+                data: {
+                    username,
+                    email,
+                    password: hashed,
+                    jwt_id: crypto.randomBytes(16).toString("hex"),
+                },
+            });
+            await tx.config.upsert({
+                where: {key: ConfigKey.INSTANCE_OWNER},
+                update: {},
+                create: {key: ConfigKey.INSTANCE_OWNER, value: created.id},
+            });
+            await this.audit.record(tx, registrationAudit(created));
+            return created;
         });
 
         const userEntity: UserEntity = this.toUserEntity(user);

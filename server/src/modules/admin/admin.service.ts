@@ -1,7 +1,7 @@
 import {BadRequestException, Injectable, Logger, NotFoundException, UnauthorizedException} from "@nestjs/common";
 import {InstanceSettingsEntity} from "./models/entities/instance-settings.entity";
 import {AuditOperation, ConfigKey, UserRoles} from "../../../prisma/generated/enums";
-import {PrismaService} from "../helper/prisma.service";
+import {PrismaService, TxClient} from "../helper/prisma.service";
 import {McpConfigService} from "../helper/mcp-config.service";
 import {AuditService, userSnapshot} from "../audit/audit.service";
 import {UserService} from "../users/user/user.service";
@@ -34,26 +34,25 @@ export class AdminService {
     }
 
     async updateRegistrationEnabled(value: boolean): Promise<void> {
-        await this.setConfigFlag(ConfigKey.REGISTRATION_ENABLED, value, "admin.registration_enabled");
+        await this.prisma.$transaction((tx) =>
+            this.setConfig(tx, ConfigKey.REGISTRATION_ENABLED, String(value), "admin.registration_enabled"),
+        );
     }
 
     async updateMcpEnabled(value: boolean): Promise<void> {
         if (value && !this.mcpConfig.hasPublicUrls()) {
             throw new BadRequestException("BACKEND_URL and FRONTEND_URL must be set before enabling MCP");
         }
-        await this.setConfigFlag(ConfigKey.MCP_ENABLED, value, "admin.mcp_enabled");
-        if (!value) await this.prisma.oAuthGrants.deleteMany({});
+        await this.prisma.$transaction(async (tx) => {
+            await this.setConfig(tx, ConfigKey.MCP_ENABLED, String(value), "admin.mcp_enabled");
+            if (!value) await tx.oAuthGrants.deleteMany({});
+        });
     }
 
-    private async setConfigFlag(key: ConfigKey, value: boolean, action: string): Promise<void> {
-        const val = value ? "true" : "false";
-        const before = await this.prisma.config.findUnique({where: {key}});
-        const after = await this.prisma.config.upsert({
-            where: {key},
-            create: {key, value: val},
-            update: {value: val},
-        });
-        await this.audit.record(undefined, {
+    private async setConfig(tx: TxClient, key: ConfigKey, value: string, action: string): Promise<void> {
+        const before = await tx.config.findUnique({where: {key}});
+        const after = await tx.config.upsert({where: {key}, create: {key, value}, update: {value}});
+        await this.audit.record(tx, {
             operation: AuditOperation.UPDATE,
             action,
             entityType: "config",
@@ -118,20 +117,9 @@ export class AdminService {
             where: {id: newOwnerId},
         });
         if (!user) throw new NotFoundException("User not found");
-        const before = await this.prisma.config.findUnique({where: {key: ConfigKey.INSTANCE_OWNER}});
-        const after = await this.prisma.config.upsert({
-            where: {key: ConfigKey.INSTANCE_OWNER},
-            create: {key: ConfigKey.INSTANCE_OWNER, value: newOwnerId},
-            update: {value: newOwnerId},
-        });
-        await this.audit.record(undefined, {
-            operation: AuditOperation.UPDATE,
-            action: "admin.instance_owner",
-            entityType: "config",
-            entityId: ConfigKey.INSTANCE_OWNER,
-            before: before ?? undefined,
-            after,
-        });
+        await this.prisma.$transaction((tx) =>
+            this.setConfig(tx, ConfigKey.INSTANCE_OWNER, newOwnerId, "admin.instance_owner"),
+        );
         this.logger.log(`actor=${currentUser.id} action=admin.updateInstanceOwner target=${newOwnerId}`);
     }
 

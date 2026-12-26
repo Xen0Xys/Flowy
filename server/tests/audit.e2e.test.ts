@@ -1,7 +1,7 @@
 // oxlint-disable-next-line import/no-unassigned-import
 import "reflect-metadata";
 // @ts-ignore
-import {afterAll, beforeAll, beforeEach, describe, expect, test} from "bun:test";
+import {afterAll, beforeAll, beforeEach, describe, expect, spyOn, test} from "bun:test";
 import type {NestFastifyApplication} from "@nestjs/platform-fastify";
 import {ConfigKey, PrismaClient} from "../prisma/generated/client";
 import {PrismaPg} from "@prisma/adapter-pg";
@@ -209,6 +209,44 @@ describe("Audit trail (e2e)", () => {
         expect(event.actor_user_id).toBe(user.user.id);
         const register = await prisma.auditLogs.findFirstOrThrow({where: {action: "auth.register"}});
         expect(JSON.stringify(register.after)).not.toContain("password");
+    });
+
+    test("records a failed password without an actor, and nothing for unknown addresses", async () => {
+        const user = await registerUser(server);
+        const login = (email: string) => request(server).post("/auth/login").send({email, password: "Wrong-pass-123!"});
+        expect((await login(user.user.email)).status).toBe(401);
+        expect((await login("nobody@e2e.test")).status).toBe(401);
+
+        const entries = await prisma.auditLogs.findMany({where: {action: {startsWith: "auth.login"}}});
+        expect(entries).toHaveLength(1);
+        expect(entries[0]).toMatchObject({
+            action: "auth.login_failed",
+            account_owner_id: user.user.id,
+            actor_user_id: null,
+        });
+    });
+
+    test("rolls the change back when its entry cannot be written", async () => {
+        const user = await registerUser(server);
+        const auth = {Authorization: `Bearer ${user.token}`};
+        const spy = spyOn(app.get(AuditService), "record").mockRejectedValue(new Error("audit down"));
+        try {
+            const renamed = await request(server).patch("/user/me/username").set(auth).send({username: "renamed"});
+            expect(renamed.status).toBe(500);
+            const family = await request(server)
+                .post("/family/create")
+                .set(auth)
+                .send({name: "Family", currency: "EUR"});
+            expect(family.status).toBe(500);
+            const deleted = await request(server).delete("/user/me").set(auth).send({currentPassword: user.password});
+            expect(deleted.status).toBe(500);
+        } finally {
+            spy.mockRestore();
+        }
+        const stored = await prisma.users.findUniqueOrThrow({where: {id: user.user.id}});
+        expect(stored.username).toBe(user.user.username);
+        expect(stored.family_id).toBeNull();
+        expect(await prisma.family.count()).toBe(0);
     });
 
     test("keeps reads 6 months and changes 1 year", async () => {
