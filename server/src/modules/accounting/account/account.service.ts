@@ -1,4 +1,4 @@
-import {PrismaService} from "../../helper/prisma.service";
+import {LONG_TRANSACTION, PrismaService} from "../../helper/prisma.service";
 import {BadRequestException, ForbiddenException, Injectable, Logger, OnModuleInit} from "@nestjs/common";
 import {AccountTypes, AuditOperation} from "../../../../prisma/generated/enums";
 import {UserEntity} from "../../users/user/models/entities/user.entity";
@@ -251,7 +251,7 @@ export class AccountService implements OnModuleInit {
                 ...accountAudit(AuditOperation.DELETE, "account.delete", deleted, null),
                 metadata: {transactions, transfers, shares, recurring, executions, budgetLinks, orphanBudgets},
             });
-        });
+        }, LONG_TRANSACTION);
     }
 
     async updateAccount(user: UserEntity, accountId: string, body: UpdateAccountDto): Promise<AccountEntity> {

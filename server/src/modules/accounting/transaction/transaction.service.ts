@@ -1,5 +1,5 @@
 import {BadRequestException, Injectable, Logger, NotFoundException} from "@nestjs/common";
-import {PrismaService, TxClient} from "../../helper/prisma.service";
+import {LONG_TRANSACTION, PrismaService, TxClient} from "../../helper/prisma.service";
 import {UserEntity} from "../../users/user/models/entities/user.entity";
 import {TransactionEntity} from "./models/entities/transaction.entity";
 import {CreateTransactionDto} from "./models/dto/create-transaction.dto";
@@ -287,7 +287,7 @@ export class TransactionService {
                 insertedCount: analysis.toInsert.length,
                 duplicates: analysis.duplicates,
             };
-        });
+        }, LONG_TRANSACTION);
     }
 
     async updateTransaction(

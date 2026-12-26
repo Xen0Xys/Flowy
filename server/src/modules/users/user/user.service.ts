@@ -11,7 +11,7 @@ import {
 } from "@nestjs/common";
 import {UserEntity} from "./models/entities/user.entity";
 import {LoginUserEntity} from "./models/entities/login-user.entity";
-import {PrismaService} from "../../helper/prisma.service";
+import {LONG_TRANSACTION, PrismaService} from "../../helper/prisma.service";
 import {Users} from "../../../../prisma/generated/client";
 import {AuditOperation, ConfigKey} from "../../../../prisma/generated/enums";
 import {AuthService} from "../../auth/auth.service";
@@ -89,7 +89,7 @@ export class UserService {
                     accountOwnerId: user.id,
                 });
                 await this.audit.anonymizeUser(tx, deleted);
-            });
+            }, LONG_TRANSACTION);
             this.logger.log(`actor=${user.id} action=user.deleteOwnAccount`);
         } catch (e) {
             this.logger.error("Failed to delete user account", e as any);

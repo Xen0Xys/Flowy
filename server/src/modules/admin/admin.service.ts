@@ -1,7 +1,7 @@
 import {BadRequestException, Injectable, Logger, NotFoundException, UnauthorizedException} from "@nestjs/common";
 import {InstanceSettingsEntity} from "./models/entities/instance-settings.entity";
 import {AuditOperation, ConfigKey, UserRoles} from "../../../prisma/generated/enums";
-import {PrismaService, TxClient} from "../helper/prisma.service";
+import {LONG_TRANSACTION, PrismaService, TxClient} from "../helper/prisma.service";
 import {McpConfigService} from "../helper/mcp-config.service";
 import {AuditService} from "../audit/audit.service";
 import {UserService} from "../users/user/user.service";
@@ -126,7 +126,7 @@ export class AdminService {
                 entityId: user.id,
             });
             await this.audit.anonymizeUser(tx, user);
-        });
+        }, LONG_TRANSACTION);
         this.logger.log(`actor=${currentUser.id} action=admin.deleteUser target=${id}`);
     }
 
