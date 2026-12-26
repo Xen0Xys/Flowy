@@ -101,7 +101,7 @@
 73. SERVICES — Keep services side-effect free beyond DB operations; use `PrismaService.withTx()` when participating in transactions.
 74. PRISMA SERVICE — Query logging is automatic; avoid noisy loops around Prisma operations to keep logs readable.
 75. ERROR STRATEGY — Translate invariants into `BadRequestException`, `ConflictException`, etc. Never leak raw database errors to clients.
-76. THROTTLING — Respect `ThrottlerModule` configuration (`THROTTLE_LIMIT` requests per `THROTTLE_TTL_MS`, 60/min by default; skipped when `NODE_ENV=test`). Client IPs come from `X-Forwarded-For` only with `TRUST_PROXY=true`. For higher-volume endpoints, override via `@SkipThrottle()` or custom options.
+76. THROTTLING — Respect `ThrottlerModule` configuration (`THROTTLE_LIMIT` requests per `THROTTLE_TTL_MS`, 60/min by default; skipped when `NODE_ENV=test`); `throttlerOptions()` adds a per-IP limit on `/mcp`. Client IPs come from `X-Forwarded-For` only with `TRUST_PROXY=true`. For higher-volume endpoints, override via `@SkipThrottle()` or custom options.
 77. SCHEDULING — `ScheduleModule` is available for cronjobs; prefer `@Cron` decorators inside dedicated services rather than controllers.
 78. AUTH — JWT module is globally configured; keep tokens signed with HS512 per `AppModule` to remain compatible.
 79. CORS — Restricted to `CORS_ORIGINS` (exact origins, also the CSRF trusted origins); configured in `configureApp`.
