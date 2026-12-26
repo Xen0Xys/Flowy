@@ -332,6 +332,28 @@ describe("MfaController (e2e)", () => {
         await prisma.oAuthClients.delete({where: {id: client.id}});
     });
 
+    test("journals each step of an MFA login, the login itself only once complete", async () => {
+        const user = await registerUser(server);
+        const {backupCodes} = await setupMfa(user.token, user.password);
+        await prisma.auditLogs.deleteMany();
+
+        const login = await agent.post("/auth/login").send({email: user.user.email, password: user.password});
+        const {challengeToken} = login.body;
+        await agent.post("/auth/mfa/backup-codes/verify").send({challengeToken, code: "00000000"});
+        const verify = await agent.post("/auth/mfa/backup-codes/verify").send({challengeToken, code: backupCodes[0]});
+        expect(verify.status).toBe(201);
+
+        const entries = await prisma.auditLogs.findMany({
+            where: {account_owner_id: user.user.id},
+            orderBy: {id: "asc"},
+        });
+        expect(entries.map((entry) => [entry.action, entry.actor_user_id])).toEqual([
+            ["auth.mfa_challenge", null],
+            ["auth.mfa_failed", null],
+            ["auth.login", user.user.id],
+        ]);
+    });
+
     test("confirmTotpSetup preserves backup codes when a passkey is already enrolled", async () => {
         const user = await registerUser(server);
         await seedPasskey(user.user.id);

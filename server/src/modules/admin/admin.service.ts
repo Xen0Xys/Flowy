@@ -171,7 +171,11 @@ export class AdminService {
         const target = await this.prisma.users.findUnique({where: {id: targetUserId}});
         if (!target) throw new NotFoundException("User not found");
         await this.mfaService.resetForUser(targetUserId);
-        await this.audit.event("admin.reset_mfa", {entityType: "users", entityId: targetUserId});
+        await this.audit.event("admin.reset_mfa", {
+            entityType: "users",
+            entityId: targetUserId,
+            accountOwnerId: targetUserId,
+        });
         this.logger.log(`actor=${currentUser.id} action=admin.resetUserMfa target=${targetUserId}`);
     }
 }

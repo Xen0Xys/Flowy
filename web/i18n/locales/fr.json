@@ -1953,6 +1953,9 @@
             },
             "auth": {
                 "login": "Connexion",
+                "login_failed": "Échec de connexion : mot de passe incorrect",
+                "mfa_challenge": "Mot de passe accepté, second facteur demandé",
+                "mfa_failed": "Échec de connexion : second facteur refusé",
                 "register": "Inscription"
             },
             "mfa": {

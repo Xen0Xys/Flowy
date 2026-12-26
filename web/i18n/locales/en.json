@@ -1953,6 +1953,9 @@
             },
             "auth": {
                 "login": "Signed in",
+                "login_failed": "Sign-in failed: wrong password",
+                "mfa_challenge": "Password accepted, second factor requested",
+                "mfa_failed": "Sign-in failed: second factor rejected",
                 "register": "Account registered"
             },
             "mfa": {

@@ -103,7 +103,11 @@ export class AuthService {
         const user = await this.prismaService.users.findFirst({
             where: {email},
         });
-        if (!user) throw new UnauthorizedException("Invalid email or password");
+        if (!user) {
+            // Not journaled: anyone could fill the audit trail with made-up addresses.
+            this.logger.warn("action=auth.login rejected reason=unknown_email");
+            throw new UnauthorizedException("Invalid email or password");
+        }
 
         if (!user.password) {
             // SSO-only account: no local password to verify against. Give the
@@ -113,7 +117,15 @@ export class AuthService {
         }
 
         const valid = await argon2.verify(user.password, password);
-        if (!valid) throw new UnauthorizedException("Invalid email or password");
+        if (!valid) {
+            // No actor: whoever typed the password is not known to be this user.
+            await this.audit.event("auth.login_failed", {
+                entityType: "users",
+                entityId: user.id,
+                accountOwnerId: user.id,
+            });
+            throw new UnauthorizedException("Invalid email or password");
+        }
 
         return this.completeLogin(user);
     }
@@ -123,24 +135,34 @@ export class AuthService {
      * challenge when the account requires one, a session token otherwise.
      */
     async completeLogin(user: Users): Promise<LoginResponse> {
+        if (user.mfa_enabled) {
+            await this.audit.event("auth.mfa_challenge", {
+                entityType: "users",
+                entityId: user.id,
+                accountOwnerId: user.id,
+            });
+            const methods = await this.mfaChallengeService.getEnrolledMethods(user.id);
+            const challengeToken = await this.mfaChallengeService.generateChallengeToken(user.id);
+            return new MfaChallengeEntity({challengeToken, methods});
+        }
+
+        await this.recordLogin(user);
+        const userEntity: UserEntity = this.toUserEntity(user);
+        return new LoginUserEntity({
+            user: userEntity,
+            token: await this.generateToken(userEntity),
+        });
+    }
+
+    /** Journals a completed login: every factor the account requires was accepted. */
+    async recordLogin(user: Users, metadata?: Record<string, unknown>): Promise<void> {
         await this.audit.event("auth.login", {
             entityType: "users",
             entityId: user.id,
             accountOwnerId: user.id,
             actorUserId: user.id,
             actorLabel: actorLabel(user),
-            metadata: {mfaRequired: user.mfa_enabled},
-        });
-        if (user.mfa_enabled) {
-            const methods = await this.mfaChallengeService.getEnrolledMethods(user.id);
-            const challengeToken = await this.mfaChallengeService.generateChallengeToken(user.id);
-            return new MfaChallengeEntity({challengeToken, methods});
-        }
-
-        const userEntity: UserEntity = this.toUserEntity(user);
-        return new LoginUserEntity({
-            user: userEntity,
-            token: await this.generateToken(userEntity),
+            metadata,
         });
     }
 
