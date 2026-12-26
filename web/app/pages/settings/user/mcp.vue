@@ -121,7 +121,11 @@ onMounted(async () => {
 async function save(payload: McpSettingsUpdate): Promise<boolean> {
     saving.value = true;
     try {
-        applySettings(await mcp.updateSettings(payload));
+        const next = await mcp.updateSettings(payload);
+        // The other settings save on change, the account list on its own button: keep what is not saved yet.
+        const draft = !payload.accountIds && accountSelectionDirty.value ? selectedAccountIds.value : null;
+        applySettings(next);
+        if (draft) selectedAccountIds.value = draft;
         toast.success(t("mcp.toasts.saved"));
         return true;
     } catch {
