@@ -1,8 +1,31 @@
 import crypto from "crypto";
 import {Injectable, ExecutionContext} from "@nestjs/common";
 import {ThrottlerGuard} from "@nestjs/throttler";
+import type {ThrottlerOptions} from "@nestjs/throttler";
 import type {FastifyRequest} from "fastify";
 import {nodeEnv} from "../helper/app-info";
+
+/** MCP requests one IP may send, in multiples of the regular limit: hosted connectors share a few IPs. */
+export const MCP_IP_LIMIT_FACTOR = 10;
+
+const isMcpRoute = (request: Partial<FastifyRequest>): boolean => !!request.routeOptions?.url?.endsWith("/mcp");
+
+/**
+ * The regular limit, plus one per IP on the MCP route: there the guard keys the regular one by token,
+ * before the token is verified, so made-up tokens would each get a fresh counter.
+ */
+export function throttlerOptions(ttl: number, limit: number): ThrottlerOptions[] {
+    return [
+        {ttl, limit},
+        {
+            name: "mcp-ip",
+            ttl,
+            limit: limit * MCP_IP_LIMIT_FACTOR,
+            skipIf: (context) => !isMcpRoute(context.switchToHttp().getRequest<FastifyRequest>()),
+            getTracker: (request) => request.ip ?? "anonymous",
+        },
+    ];
+}
 
 @Injectable()
 export class AppThrottlerGuard extends ThrottlerGuard {
@@ -25,11 +48,7 @@ export class AppThrottlerGuard extends ThrottlerGuard {
         const userId = request.user?.id;
         if (typeof userId === "string" && userId.length > 0) return `user:${userId}`;
         const authorization = request.headers?.authorization;
-        if (
-            request.routeOptions?.url?.endsWith("/mcp") &&
-            typeof authorization === "string" &&
-            authorization.startsWith("Bearer flowy_at_")
-        ) {
+        if (isMcpRoute(request) && typeof authorization === "string" && authorization.startsWith("Bearer flowy_at_")) {
             return `mcp:${crypto.createHash("sha256").update(authorization).digest("hex").slice(0, 32)}`;
         }
         return request.ip ?? "anonymous";

@@ -10,7 +10,7 @@ import {FastifyAdapter} from "@nestjs/platform-fastify";
 import type {NestFastifyApplication} from "@nestjs/platform-fastify";
 import {Test} from "@nestjs/testing";
 import {ThrottlerModule} from "@nestjs/throttler";
-import {AppThrottlerGuard} from "../src/common/guards/app-throttler.guard";
+import {AppThrottlerGuard, MCP_IP_LIMIT_FACTOR, throttlerOptions} from "../src/common/guards/app-throttler.guard";
 
 const LIMIT = 3;
 
@@ -35,7 +35,7 @@ class ActiveThrottlerGuard extends AppThrottlerGuard {
 }
 
 @Module({
-    imports: [ThrottlerModule.forRoot([{ttl: 60_000, limit: LIMIT}])],
+    imports: [ThrottlerModule.forRoot(throttlerOptions(60_000, LIMIT))],
     controllers: [ProbeController],
     providers: [{provide: APP_GUARD, useClass: ActiveThrottlerGuard}],
 })
@@ -94,5 +94,15 @@ describe("AppThrottlerGuard (e2e)", () => {
             await post("/api/mcp", "flowy_at_same");
         }
         expect(await post("/api/mcp", "flowy_at_same")).toBe(429);
+    });
+
+    test("made-up tokens do not escape the limit of their IP on /mcp", async () => {
+        const statuses: number[] = [];
+        for (let i = 0; i <= LIMIT * MCP_IP_LIMIT_FACTOR; i++) {
+            // oxlint-disable-next-line no-await-in-loop
+            statuses.push(await post("/api/mcp", `flowy_at_forged_${i}`));
+        }
+        expect(statuses[0]).toBeLessThan(300);
+        expect(statuses.at(-1)).toBe(429);
     });
 });
