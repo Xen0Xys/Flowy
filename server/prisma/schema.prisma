@@ -77,6 +77,8 @@ model OAuthClients {
   logo_uri            String?                      @db.VarChar(512)
   redirect_uris       String[]
   metadata_fetched_at DateTime?
+  /// First time a user authorized it. The client may keep its client_id after a revocation, so it is never purged.
+  authorized_at       DateTime?
   created_at          DateTime                     @default(now())
   updated_at          DateTime                     @updatedAt
   grants              OAuthGrants[]

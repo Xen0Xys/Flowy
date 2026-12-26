@@ -500,6 +500,15 @@ describe("OAuth authorization server (e2e)", () => {
             expect(await prisma.oAuthAuthorizationRequests.count()).toBe(0);
             expect(await prisma.oAuthClients.count()).toBe(0);
         });
+
+        test("keeps a client someone authorized, even once disconnected", async () => {
+            const user = await registerUser(server);
+            await enableUserMcp(server, user.token);
+            const {clientId} = await obtainTokens(server, user.token);
+            await prisma.oAuthGrants.deleteMany();
+            await app.get(OAuthService).purgeExpired(new Date(Date.now() + 2 * 24 * 60 * 60 * 1000));
+            expect(await prisma.oAuthClients.count({where: {client_id: clientId}})).toBe(1);
+        });
     });
 
     describe("instance switch", () => {

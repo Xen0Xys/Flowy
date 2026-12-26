@@ -182,6 +182,10 @@ export class OAuthService {
                 create: {user_id: user.id, client_ref: request.client_ref, scopes: request.scopes},
                 update: {scopes: request.scopes},
             });
+            await tx.oAuthClients.updateMany({
+                where: {id: request.client_ref, authorized_at: null},
+                data: {authorized_at: new Date()},
+            });
             await tx.oAuthAuthorizationCodes.create({
                 data: {
                     id: hashToken(code),
@@ -307,6 +311,7 @@ export class OAuthService {
         const clients = await this.prisma.oAuthClients.deleteMany({
             where: {
                 created_at: {lt: new Date(now.getTime() - OAUTH_UNUSED_CLIENT_TTL_MS)},
+                authorized_at: null,
                 grants: {none: {}},
                 requests: {none: {}},
                 codes: {none: {}},
