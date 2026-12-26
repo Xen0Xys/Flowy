@@ -194,7 +194,7 @@ export class BudgetService {
                 throw new BadRequestException("Each account can only be listed once per budget");
             }
             const accounts = await this.prismaService.accounts.findMany({
-                where: {id: {in: uniqueIds}},
+                where: {id: {in: this.accountAccess.filterToScope(uniqueIds, (id) => id)}},
                 select: {id: true, user_id: true},
             });
             if (accounts.length !== uniqueIds.length) {

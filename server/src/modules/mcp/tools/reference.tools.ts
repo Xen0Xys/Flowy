@@ -1,9 +1,9 @@
-import {Injectable} from "@nestjs/common";
+import {BadRequestException, Injectable} from "@nestjs/common";
 import type {McpContext} from "@nestjs/mcp";
 import {z} from "zod";
 import {ReferenceService} from "../../accounting/reference/reference.service";
-import {McpCallerService} from "../mcp-caller.service";
-import {ReadTool, referenceName, uuid, WriteTool} from "./mcp-tool.decorators";
+import {McpCaller, McpCallerService} from "../mcp-caller.service";
+import {assertLabelsRevealed, ReadTool, referenceName, uuid, WriteTool} from "./mcp-tool.decorators";
 
 const scopeInput = z.object({
     accountId: uuid
@@ -55,6 +55,7 @@ export class ReferenceTools {
     @WriteTool({name: "create_category", title: "Create a category", inputSchema: createCategoryInput})
     async createCategory(input: z.infer<typeof createCategoryInput>, context: McpContext) {
         const caller = await this.callers.resolve(context);
+        this.checkKeywords(caller, input);
         return caller.labels.category(await this.references.createCategory(caller.user, input));
     }
 
@@ -64,6 +65,7 @@ export class ReferenceTools {
     )
     async updateCategory(input: z.infer<typeof updateCategoryInput>, context: McpContext) {
         const caller = await this.callers.resolve(context);
+        this.checkKeywords(caller, input);
         const {categoryId, ...dto} = input;
         return caller.labels.category(await this.references.updateCategory(caller.user, categoryId, dto));
     }
@@ -79,6 +81,7 @@ export class ReferenceTools {
     )
     async deleteCategory(input: z.infer<typeof deleteCategoryInput>, context: McpContext) {
         const caller = await this.callers.resolve(context);
+        this.checkUnrestricted(caller);
         await this.references.deleteCategory(caller.user, input.categoryId);
         return {deleted: input.categoryId};
     }
@@ -86,6 +89,7 @@ export class ReferenceTools {
     @WriteTool({name: "create_merchant", title: "Create a merchant", inputSchema: createMerchantInput})
     async createMerchant(input: z.infer<typeof createMerchantInput>, context: McpContext) {
         const caller = await this.callers.resolve(context);
+        this.checkKeywords(caller, input);
         return caller.labels.merchant(await this.references.createMerchant(caller.user, input));
     }
 
@@ -95,6 +99,7 @@ export class ReferenceTools {
     )
     async updateMerchant(input: z.infer<typeof updateMerchantInput>, context: McpContext) {
         const caller = await this.callers.resolve(context);
+        this.checkKeywords(caller, input);
         const {merchantId, ...dto} = input;
         return caller.labels.merchant(await this.references.updateMerchant(caller.user, merchantId, dto));
     }
@@ -110,7 +115,24 @@ export class ReferenceTools {
     )
     async deleteMerchant(input: z.infer<typeof deleteMerchantInput>, context: McpContext) {
         const caller = await this.callers.resolve(context);
+        this.checkUnrestricted(caller);
         await this.references.deleteMerchant(caller.user, input.merchantId);
         return {deleted: input.merchantId};
+    }
+
+    /** Out of FULL mode the client cannot see the keywords it would overwrite. */
+    private checkKeywords(caller: McpCaller, input: {keywords?: string[]; primaryKeyword?: string | null}): void {
+        if (input.keywords !== undefined || input.primaryKeyword !== undefined) {
+            assertLabelsRevealed(caller, "Setting keywords");
+        }
+    }
+
+    /** References are shared by every account of the user, including the ones hidden from the client. */
+    private checkUnrestricted(caller: McpCaller): void {
+        if (caller.auth.accountIds !== null) {
+            throw new BadRequestException(
+                "This MCP connection is limited to selected accounts and cannot delete categories or merchants",
+            );
+        }
     }
 }

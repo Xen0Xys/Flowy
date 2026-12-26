@@ -165,6 +165,16 @@ describe("MCP server (e2e)", () => {
             expect(merchants.data.merchants[0]).not.toHaveProperty("keywords");
         });
 
+        test("refuses to overwrite keywords the client cannot see", async () => {
+            const {client, merchant} = await setup({writeEnabled: true});
+            const refused = await call(client, "update_merchant", {merchantId: merchant.id, keywords: ["X"]});
+            expect(refused.isError).toBe(true);
+            const renamed = await call(client, "update_merchant", {merchantId: merchant.id, name: "Corner shop"});
+            expect(renamed.isError).toBe(false);
+            const stored = await prisma.userMerchants.findUniqueOrThrow({where: {id: merchant.id}});
+            expect(stored.keywords).toEqual(["GROCER"]);
+        });
+
         test("NONE leaves labels out", async () => {
             const {client} = await setup({labelMode: "NONE"});
             const {data} = await call(client, "search_transactions");
@@ -256,6 +266,42 @@ describe("MCP server (e2e)", () => {
             expect(spanning.status).toBe(201);
             expect((await call(client, "list_budgets", {year: 2026, month: 12})).data.budgets).toEqual([]);
             expect((await call(client, "get_budget_spending", {budgetId: spanning.body.id})).isError).toBe(true);
+
+            const budget = await call(client, "create_budget", {
+                year: 2026,
+                month: 11,
+                budgetedIncome: 1000,
+                categories: [{categoryId: category.id, amount: 100}],
+                accountIds: [account.id],
+            });
+            const widened = await call(client, "update_budget", {
+                budgetId: budget.data.id,
+                accountIds: [account.id, hidden.id],
+            });
+            expect(widened.isError).toBe(true);
+            expect(await prisma.budgetAccounts.count({where: {budget_id: budget.data.id}})).toBe(1);
+
+            expect((await call(client, "delete_category", {categoryId: category.id})).isError).toBe(true);
+            expect(await prisma.userCategories.count({where: {id: category.id}})).toBe(1);
+        });
+
+        test("drops a selected account from the settings once its share ends", async () => {
+            const owner = await setup();
+            const member = await registerUser(server);
+            const share = await prisma.accountShares.create({
+                data: {account_id: owner.account.id, shared_with_id: member.user.id, permission: "READ"},
+            });
+            const selected = await enableUserMcp(server, member.token, {
+                accountScope: "SELECTED",
+                accountIds: [owner.account.id],
+            });
+            expect(selected.body.accountIds).toEqual([owner.account.id]);
+
+            await prisma.accountShares.delete({where: {id: share.id}});
+            const settings = await request(server).get("/mcp/settings").set("Authorization", `Bearer ${member.token}`);
+            expect(settings.body.accountIds).toEqual([]);
+            const saved = await enableUserMcp(server, member.token, {accountIds: settings.body.accountIds});
+            expect(saved.status).toBe(200);
         });
 
         test("rejects accounts the user cannot see", async () => {
