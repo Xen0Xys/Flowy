@@ -9,7 +9,7 @@ import {OAuthClients, Prisma} from "../../../../prisma/generated/client";
 import {MCP_SCOPES} from "../../mcp/mcp-auth.types";
 import {OAuthClientService} from "./oauth-client.service";
 import {OAuthException} from "./oauth.errors";
-import {redirectUriMatches} from "./oauth-redirect.util";
+import {displayedRedirect, redirectUriMatches} from "./oauth-redirect.util";
 import {
     OAUTH_ACCESS_TOKEN_PREFIX,
     OAUTH_ACCESS_TOKEN_TTL_MS,
@@ -147,7 +147,7 @@ export class OAuthService {
             clientUri: request.client.client_uri,
             logoUri: request.client.logo_uri,
             clientKind: request.client.kind,
-            redirectHost: new URL(request.redirect_uri).host || request.redirect_uri,
+            redirectHost: displayedRedirect(request.redirect_uri),
             scopes: request.scopes,
             expiresAt: request.expires_at,
             mcpEnabled: settings?.mcp_enabled ?? false,

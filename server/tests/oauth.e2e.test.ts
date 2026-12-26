@@ -28,7 +28,11 @@ import {ClientMetadataFetcher, isPublicAddress} from "../src/modules/auth/oauth/
 import {OAuthService} from "../src/modules/auth/oauth/oauth.service";
 import {AuthService} from "../src/modules/auth/auth.service";
 import {UserEntity} from "../src/modules/users/user/models/entities/user.entity";
-import {isAcceptableRedirectUri, redirectUriMatches} from "../src/modules/auth/oauth/oauth-redirect.util";
+import {
+    displayedRedirect,
+    isAcceptableRedirectUri,
+    redirectUriMatches,
+} from "../src/modules/auth/oauth/oauth-redirect.util";
 
 let app: NestFastifyApplication;
 let server: Server;
@@ -635,5 +639,12 @@ describe("OAuth helpers", () => {
         expect(redirectUriMatches(["http://localhost:1234/cb"], "http://localhost:9999/cb")).toBe(true);
         expect(redirectUriMatches(["http://localhost:1234/cb"], "http://localhost:9999/other")).toBe(false);
         expect(redirectUriMatches(["https://a.example/cb"], "https://a.example/cb2")).toBe(false);
+    });
+
+    test("the displayed redirect does not pass an app scheme off as a website", () => {
+        expect(displayedRedirect("https://claude.ai/api/mcp/auth_callback")).toBe("claude.ai");
+        expect(displayedRedirect("http://127.0.0.1:33418/callback")).toBe("127.0.0.1:33418");
+        expect(displayedRedirect("evil-app://claude.ai/cb?x=1")).toBe("evil-app://claude.ai/cb");
+        expect(displayedRedirect("com.example.app:/cb")).toBe("com.example.app:/cb");
     });
 });

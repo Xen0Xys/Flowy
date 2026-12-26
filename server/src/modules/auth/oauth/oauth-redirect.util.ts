@@ -26,6 +26,15 @@ export function isAcceptableRedirectUri(uri: string): boolean {
     return !FORBIDDEN_SCHEMES.has(url.protocol) && /^[a-z][a-z0-9+.-]*:$/.test(url.protocol);
 }
 
+/**
+ * Where the consent screen says the browser goes. An app scheme is shown whole: the host of
+ * `evil-app://claude.ai/cb` names nobody.
+ */
+export function displayedRedirect(uri: string): string {
+    const url = new URL(uri);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.host : uri.split("?")[0];
+}
+
 /** Exact match, except the port of loopback URIs which native apps pick at run time (RFC 8252 §7.3). */
 export function redirectUriMatches(registered: string[], candidate: string): boolean {
     if (registered.includes(candidate)) return true;
