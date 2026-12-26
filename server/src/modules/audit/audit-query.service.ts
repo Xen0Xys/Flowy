@@ -11,7 +11,8 @@ export class AuditQueryService {
 
     /**
      * What a user may read: their own actions, and every action on the accounts they own or can
-     * currently see through a share (including what other members did on them).
+     * currently see through a share (including what other members did on them). Who else an account
+     * is shared with stays between its owner and them, as in `AccountShareService.listShares`.
      */
     async listForUser(user: UserEntity, filters: ListAuditLogsDto): Promise<AuditLogPageEntity> {
         const shared = await this.prisma.accountShares.findMany({
@@ -22,7 +23,14 @@ export class AuditQueryService {
             OR: [
                 {actor_user_id: user.id},
                 {account_owner_id: user.id},
-                ...(shared.length > 0 ? [{account_id: {in: shared.map((s) => s.account_id)}}] : []),
+                ...(shared.length > 0
+                    ? [
+                          {
+                              account_id: {in: shared.map((s) => s.account_id)},
+                              NOT: {action: {startsWith: "share."}},
+                          },
+                      ]
+                    : []),
             ],
         };
         return this.page({AND: [scope, this.filterWhere(filters)]}, filters, false);
